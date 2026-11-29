@@ -1,0 +1,40 @@
+"""What can start a task: a person in chat (the front door), a GitHub issue, or an incident from the log watcher. One key per source
+item, so the same thing never starts two tasks (the old pipeline's one-issue-per-incident rule)."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from typing import Literal
+
+from .actors import Actor
+from .config import Config
+
+Source = Literal["chat", "issue", "incident"]
+
+
+@dataclass(frozen=True)
+class Trigger:
+    source: Source
+    key: str  # chat: "<platform>:<channel>:<thread>"; issue: "<repo>#<n>"; incident: the incident key
+    text: str  # untrusted: anything a person or a log wrote
+    actor: Actor
+    thread: str = ""  # where the task's thread lives in chat
+
+
+def parse_chat_trigger(text: str, bot: str = "factory") -> str | None:
+    """`@factory build X` -> `X`. Anything else (including a mention that is not a build request) is not a trigger."""
+    m = re.match(rf"^\s*<?@{re.escape(bot)}>?[\s,:]+build\s+(.+)$", text, re.I | re.S)
+    return m.group(1).strip() if m and m.group(1).strip() else None
+
+
+def may_trigger(actor: Actor, cfg: Config) -> bool:
+    """Only a listed person can start work from chat. A bot or a twin never can, and an empty list means nobody."""
+    return actor.kind == "human" and actor.id in cfg.triggerers
+
+
+def incident_trigger(key: str, summary: str) -> Trigger:
+    """The log watcher is one more trigger: an incident opens a task like a person's request would, as the factory's own identity."""
+    from .actors import FACTORY
+
+    return Trigger("incident", key, summary, FACTORY)

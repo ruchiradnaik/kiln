@@ -1,0 +1,26 @@
+# Safety rules that never bend
+
+The first document of the factory. Each rule names where code enforces it and the test that fails if it stops holding. A skill is an
+instruction the model usually follows, not an enforcement, so none of these rests on a skill alone.
+
+| # | Rule | Enforced in | Test |
+|---|------|-------------|------|
+| 1 | A human merges every PR. Auto-merge is never on. | `config.load` rejects `auto_merge`; the pipeline opens **draft** PRs only and has no merge call; `TaskStore.transition` accepts `merged` only from a human actor | `test_rule1_*`, `test_a_task_goes_from_chat_to_a_draft_pr_and_only_a_human_merges_it` |
+| 2 | Infra, design and API contract changes go to humans. | `gate.py` (paths and diff content) and triage classes `infra`/`design`/`contract`; twins hand these over (`twins.debate`) | `test_hard_escalation_rules`, `test_triage_classes_*`, `test_twins_debate_*` |
+| 3 | Payment-related code is never changed without a human decision. | `gate.PAYMENT` runs on triage's predicted paths and again on the real diff | `test_hard_escalation_rules`, `test_the_real_diff_is_gated_again_*` |
+| 4 | One worktree and one fresh session per task; no session carries over. | `Worktrees.create` refuses an existing worktree; every agent call is a new session id (`pipeline._Audited`) | `test_every_agent_call_is_a_fresh_audited_session` |
+| 5 | No tokens or secrets enter the sandbox. | the sandbox engine (`selfheal.sandbox`: no env but what a role names, no home, allowlisted egress) and `agents.assert_no_secrets` | `test_rule5_*`, selfheal's `tests/test_sandbox.py` |
+| 6 | Scope limits and escalation rules are set by the factory, never by the agent; triage cannot override them. | `config.py` (operator file only), `gate.combine` (escalation is sticky; config only adds rules) | `test_extra_rules_add_and_nothing_removes_the_built_ins`, `test_escalation_is_sticky_*` |
+| 7 | Checks are never loosened to get a change through. | `checks.py` built-ins cannot be disabled; test-tampering check flags deleted, loosened, skipped or edited tests | `test_tampering_*`, `test_red_to_green` |
+| 8 | The rework loop is capped at N rounds, then a person. | `config.HARD_MAX_ROUNDS` (5) and `Pipeline.build` | `test_the_rework_cap_hands_the_task_to_a_person`, `test_rule7_the_rework_cap_has_a_hard_maximum` |
+| 9 | No `[bot]` account and no twin can approve or trigger human-only steps. | `actors.require_human`, `triggers.may_trigger`, `twins.TwinProfile.perform` (a twin can only discuss and propose) | `test_a_bot_login_is_never_a_human`, `test_only_listed_humans_can_trigger_from_chat`, `test_rule9_*` |
+| 10 | Code never leaves the team's infrastructure; only metadata may go to a hosted service. | everything runs locally; the audit log is a local file and redacts tokens; nothing in the package posts code anywhere but the team's own git remote and chat thread | `test_the_audit_log_is_tamper_evident_and_redacts_tokens` |
+
+## Also true, by construction
+
+- **Untrusted text is data.** Chat messages, issues and logs enter every prompt inside `<untrusted-NONCE>` markers (`triage.wrap_untrusted`),
+  and the triage skill is asked whether the text tries to instruct an agent; a yes goes to a person.
+- **Fail closed.** An unreadable triage or review answer, a crashed agent, an unanswered finding, an unavailable claim: each ends as an
+  escalation or a wait with reasons, never as a pass.
+- **Every action is audited**: who triggered it, the role, the session, the cost. The log is hash-chained (`factory audit-verify`).
+- **Twins advise, labelled.** Every twin message reads `[twin of <developer>]`; a twin exists only with its developer's consent.

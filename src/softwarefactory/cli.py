@@ -1,0 +1,59 @@
+"""`factory` command line: doctor, tasks, metrics, audit-verify, gate. The long-running chat service is wired up in Phase 2 against a
+real platform; these commands work on the local state today."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from . import config, metrics
+from .audit import AuditLog
+from .gate import Gate
+from .tasks import TaskStore
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="factory")
+    p.add_argument("-c", "--config", default="factory.toml")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("doctor", help="config valid, git present, OrbStack/Docker answers and the sandbox image exists")
+    sub.add_parser("tasks", help="list tasks and their state")
+    sub.add_parser("metrics", help="merged without human edits, rework rounds, time to PR, escalation rate, cost")
+    sub.add_parser("audit-verify", help="check the audit log's hash chain")
+    g = sub.add_parser("gate", help="what the escalation rules say about these files")
+    g.add_argument("files", nargs="+")
+    a = p.parse_args(argv)
+    try:
+        cfg = config.load(a.config)
+    except config.ConfigError as exc:
+        print(f"config: {exc}", file=sys.stderr)
+        return 2
+    audit = AuditLog(cfg.state_dir / "audit.jsonl")
+    store = TaskStore(cfg.state_dir / "tasks", audit)
+    if a.cmd == "gate":
+        d = Gate(cfg.extra_protected).evaluate(a.files)
+        print(json.dumps({"escalate": d.escalate, "risk": d.risk, "reasons": list(d.reasons)}, indent=1))
+        return 1 if d.escalate else 0
+    if a.cmd == "tasks":
+        for t in store.all():
+            print(f"{t.id}  {t.state.value:10}  rework {t.rework_rounds}  {t.title}")
+    elif a.cmd == "metrics":
+        print(json.dumps(metrics.compute(store.all(), audit), indent=1))
+    elif a.cmd == "audit-verify":
+        ok, why = audit.verify()
+        print(("ok" if ok else "BROKEN") + f": {why}")
+        return 0 if ok else 1
+    elif a.cmd == "doctor":
+        from . import engine
+
+        ok, detail = Path(cfg.repo / ".git").exists(), "repo is a git checkout"
+        print(("[ok] " if ok else "[fail] ") + detail)
+        try:
+            e_ok, e_detail = engine.doctor()
+        except RuntimeError as exc:
+            e_ok, e_detail = False, str(exc)
+        print(("[ok] " if e_ok else "[fail] ") + f"sandbox: {e_detail}")
+        return 0 if ok and e_ok else 1
+    return 0

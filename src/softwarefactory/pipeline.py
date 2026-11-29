@@ -1,0 +1,227 @@
+"""The orchestrator: turns a decision into a task and runs the stages. triage -> gate -> plan -> claim -> worktree -> implement ->
+checks -> blind review -> (rework, capped) -> draft PR + merge brief -> a person merges. Every stage is audited, every failure path ends
+in an escalation with reasons, and nothing here can merge: `record_merge` only accepts a human who already did it on GitHub."""
+
+from __future__ import annotations
+
+import json
+import re
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Protocol
+
+from . import checks, merge_brief, review, triage
+from .actors import FACTORY, Actor, require_human
+from .agents import AgentRunner
+from .audit import AuditLog
+from .claims import ClaimConflict, ClaimTable
+from .config import Config
+from .gate import Gate, combine
+from .tasks import State, Task, TaskStore
+from .triggers import Trigger, may_trigger
+from .worktrees import Worktrees
+
+SKILLS = Path(__file__).resolve().parent.parent.parent / "skills"
+READ_ONLY = ("Read", "Grep", "Glob")
+EDIT = ("Read", "Grep", "Glob", "Edit", "Write")
+
+
+class Notifier(Protocol):
+    def post(self, task: Task, text: str) -> None:
+        """Post in the task's chat thread, as the factory (never as a person)."""
+
+
+class Publisher(Protocol):
+    def open_draft_pr(self, task: Task, title: str, body: str) -> str:
+        """Push the task branch and open a DRAFT PR; return its URL. Never ready-for-review, never merged."""
+
+
+@dataclass
+class Deps:
+    cfg: Config
+    store: TaskStore
+    audit: AuditLog
+    claims: ClaimTable
+    worktrees: Worktrees
+    agents: Callable[[str], AgentRunner]  # role -> a fresh runner: triage | plan | implement | review
+    notify: Notifier
+    publisher: Publisher
+    run: Callable[[list[str], str], tuple[int, str]]  # (argv, cwd) -> (returncode, output): the repo's own commands
+    evidence: Callable[[Task], str] = lambda t: t.title
+    conventions: Callable[[list[str]], str] = lambda files: ""
+
+
+def _skill(name: str) -> str:
+    return (SKILLS / name / "SKILL.md").read_text()
+
+
+class _Audited:
+    """Wraps a runner so every call is a fresh session id, written to the audit log with its cost, whoever calls it."""
+
+    def __init__(self, agent: AgentRunner, audit: AuditLog, task_id: str, role: str):
+        self.agent, self.audit, self.task_id, self.role = agent, audit, task_id, role
+
+    def run(self, prompt, *, allowed_tools, timeout_s, max_cost_usd, cwd):
+        session = uuid.uuid4().hex[:8]
+        self.audit.append(
+            "agent.start", self.task_id, FACTORY, role=self.role, session=session, cwd=cwd, tools=list(allowed_tools)
+        )
+        before = len(getattr(self.agent, "sessions", []))
+        try:
+            return self.agent.run(prompt, allowed_tools=allowed_tools, timeout_s=timeout_s, max_cost_usd=max_cost_usd, cwd=cwd)
+        finally:
+            spent = sum(x.get("cost_usd", 0) for x in getattr(self.agent, "sessions", [])[before:])
+            self.audit.append("agent.end", self.task_id, FACTORY, cost_usd=spent, role=self.role, session=session)
+
+
+class Pipeline:
+    def __init__(self, d: Deps):
+        self.d, self.gate = d, Gate(d.cfg.extra_protected)
+
+    # ---- helpers
+    def _agent(self, task: Task, role: str) -> AgentRunner:
+        return _Audited(self.d.agents(role), self.d.audit, task.id, role)
+
+    def _call(self, task: Task, role: str, prompt: str, tools: tuple[str, ...], cwd: str, cost: float = 1.0) -> str:
+        return self._agent(task, role).run(prompt, allowed_tools=tools, timeout_s=1800, max_cost_usd=cost, cwd=cwd)
+
+    def _escalate(self, task: Task, reasons: list[str]) -> Task:
+        self.d.store.escalate(task, reasons, FACTORY)
+        self.d.claims.release(task.id)
+        self.d.notify.post(task, "Needs a person: " + "; ".join(reasons))
+        return task
+
+    # ---- entry
+    def start(self, trigger: Trigger) -> Task | None:
+        if trigger.source == "chat" and not may_trigger(trigger.actor, self.d.cfg):
+            self.d.audit.append("trigger.refused", "-", trigger.actor, key=trigger.key)
+            return None
+        task, created = self.d.store.create(trigger, trigger.text.strip().splitlines()[0] if trigger.text.strip() else "(empty)")
+        if not created:
+            self.d.notify.post(task, f"Already on it ({task.state.value}).")
+            return task
+        return self.run(task, trigger.text)
+
+    def run(self, task: Task, text: str) -> Task:
+        d, cfg = self.d, self.d.cfg
+        try:
+            verdict = triage.triage(self._agent(task, "triage"), text, str(cfg.repo), skill=_skill("triage"))
+        except Exception as exc:  # noqa: BLE001 - an unreadable verdict, a timeout, a crash: all fail closed
+            return self._escalate(task, [f"triage failed: {type(exc).__name__}"])
+        d.audit.append("triage.verdict", task.id, FACTORY, **verdict.__dict__)
+        pre = self.gate.evaluate(list(verdict.affected_paths), "", verdict.kind)
+        reasons = triage.reasons_to_escalate(verdict, cfg.triage_min_confidence) + list(pre.reasons)
+        if reasons:
+            return self._escalate(task, reasons)
+
+        plan = self._call(task, "plan", f"{_skill('plan')}\n\n{triage.wrap_untrusted(text)}", READ_ONLY, str(cfg.repo), 0.5)
+        d.store.transition(task, State.PLANNED, FACTORY)
+        d.notify.post(task, f"Plan:\n{plan[:1500]}")
+
+        try:
+            d.claims.claim(task.id, list(verdict.affected_paths) or ["*"])
+        except ClaimConflict as exc:
+            d.notify.post(task, f"Waiting: {exc}. I will not edit the same files as another task.")
+            return task  # stays planned; retried by `run_claimed` when the other task ends
+        return self.build(task, text, plan, verdict.kind, pre)
+
+    # ---- implement / check / review / rework
+    def build(self, task: Task, text: str, plan: str, kind: str, pre) -> Task:
+        d, cfg = self.d, self.d.cfg
+        wt, task.branch = d.worktrees.create(task.id, cfg.base_branch)
+        task.worktree = str(wt)
+        d.store.transition(task, State.CLAIMED, FACTORY, branch=task.branch)
+        feedback, last_review, owed = "", None, []
+        while True:
+            role = "rework" if feedback else "implement"
+            prompt = f"{_skill(role)}\n\n## Task\n{triage.wrap_untrusted(text)}\n\n## Plan\n{plan}\n\n## Feedback to answer\n{feedback or '(none)'}"
+            out = self._call(task, role, prompt, EDIT, task.worktree, 3.0)
+            answers = self._answers(out) if role == "rework" else []
+            if owed and answers and all(isinstance(a, dict) and a.get("action") == "disputed" for a in answers):
+                reasons = [str(a.get("reason", ""))[:200] for a in answers]
+                return self._escalate(task, ["the implementer disputes every blocking finding; a person decides", *reasons])
+            files, diff = d.worktrees.files(task.id, cfg.base_branch), d.worktrees.diff(task.id, cfg.base_branch)
+            d.store.transition(task, State.IN_REVIEW, FACTORY)
+            post = combine(pre, self.gate.evaluate(files, diff, kind))
+            if post.escalate:  # the real diff touched something a person decides, whatever triage said
+                return self._escalate(task, list(post.reasons))
+            found = checks.run_all(files, diff, cfg.scope, cfg.external_checks, task.worktree, d.run)
+            parsed = checks.parse_diff(diff)
+            new_tests = [p for p, f in parsed.items() if f["new"] and checks.TEST_FILE.search(p)]
+            if kind == "bug" and cfg.test_command:
+                found.append(
+                    checks.red_to_green(
+                        new_tests,
+                        list(cfg.test_command),
+                        task.worktree,
+                        d.run,
+                        lambda _cwd, tests=new_tests: d.worktrees.base_with(task.id, cfg.base_branch, tests),
+                    )
+                )
+            problems = [f"{f.check}: {f.detail}" for f in checks.failures(found)]
+            if not problems and owed and (bad := review.validate_rework(owed, answers)):
+                problems = [f"rework protocol: {b}" for b in bad]  # unanswered findings: another round, not a pass
+            last_review = None
+            if not problems:
+                last_review = review.review(
+                    self._agent(task, "review"), diff, d.evidence(task), d.conventions(files), task.worktree
+                )
+                d.audit.append(
+                    "review.result",
+                    task.id,
+                    FACTORY,
+                    verdict=last_review.verdict,
+                    findings=[f.__dict__ for f in last_review.findings],
+                )
+                if last_review.verdict == "escalate":
+                    return self._escalate(task, ["the reviewer asked for a person"])
+                owed = last_review.blocking
+                problems = [f"{f.id} [{f.severity}] {f.file}: {f.summary}" for f in owed]
+            if not problems:
+                break
+            if task.rework_rounds >= cfg.max_rework_rounds:
+                return self._escalate(task, [f"rework cap ({cfg.max_rework_rounds}) reached", *problems[:5]])
+            feedback = "\n".join(problems) + "\nAnswer each blocking finding with a failing test plus a fix, or a reason."
+            d.store.transition(task, State.CLAIMED, FACTORY, problems=problems)  # same worktree, next round
+        return self._publish(task, post, diff, last_review)
+
+    @staticmethod
+    def _answers(text: str) -> list:
+        m = re.search(r"\{.*\}", text, re.S)
+        try:
+            a = json.loads(m.group(0)).get("answers", []) if m else []
+        except (ValueError, AttributeError):
+            return []
+        return a if isinstance(a, list) else []
+
+    def _publish(self, task: Task, decision, diff: str, rev: review.Review) -> Task:
+        d = self.d
+        summary = f"Blind review: {rev.verdict}, {len(rev.findings)} finding(s), none blocking."
+        body = merge_brief.render(task.title, decision, diff, summary, task.rework_rounds, "(url below)")
+        task.pr_url = d.publisher.open_draft_pr(task, task.title, body)
+        task.pr_opened = d.store._clock()
+        d.store.save(task)
+        d.audit.append("pr.opened", task.id, FACTORY, url=task.pr_url, draft=True)
+        d.notify.post(task, merge_brief.render(task.title, decision, diff, summary, task.rework_rounds, task.pr_url))
+        return task
+
+    # ---- after the PR is open
+    def on_ci(self, task_id: str, passed: bool) -> Task:
+        t = self.d.store.get(task_id)
+        if passed and t.state is State.IN_REVIEW:
+            self.d.store.transition(t, State.READY, FACTORY)
+            self.d.notify.post(t, f"CI and review passed. Ready for a person to merge: {t.pr_url}")
+        elif not passed:
+            self.d.notify.post(t, "CI failed; not ready.")
+        return t
+
+    def record_merge(self, task_id: str, actor: Actor) -> Task:
+        """A person merged on GitHub; record it. A bot or a twin is refused, so it cannot be the merger of record."""
+        require_human(actor, "merging")
+        t = self.d.store.get(task_id)
+        self.d.store.transition(t, State.MERGED, actor)
+        self.d.claims.release(t.id)
+        self.d.worktrees.remove(t.id)
+        return t
