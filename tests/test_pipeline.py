@@ -5,6 +5,7 @@ import json
 
 import pytest
 from conftest import chat_trigger, git
+
 from softwarefactory.actors import FACTORY, HumanOnly, from_login, human
 from softwarefactory.agents import FakeAgent
 from softwarefactory.pipeline import Pipeline

@@ -9,13 +9,16 @@ version = "0.1.0.dev0"
 description = "A chat-native software factory: digital twins discuss, one agent builds in a worktree, code-run checks and a blind reviewer gate every PR, a human merges."
 requires-python = ">=3.13"
 license = "Apache-2.0"
-dependencies = []  # stdlib only; the sandbox engine (selfheal.containers / selfheal.sandbox) is imported lazily by softwarefactory.engine
+dependencies = []  # stdlib only
 
 [project.scripts]
 factory = "softwarefactory.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"softwarefactory.sandbox" = ["templates/*"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

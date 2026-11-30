@@ -19,13 +19,12 @@ Decisions the plan leaves open, plus the ones building the base turned up. Each 
 
 ## From building the base
 
-8. **Engine extraction.** The plan says to pull the sandbox, allowlist proxy, guardrails, blind reviewer, bot identity and dedupe out
-   as separate modules. Today `factory` imports `selfheal.containers` / `selfheal.sandbox` (lazily, `engine.py`) from the frozen package;
-   the reviewer, guard and GitHub App code are re-implemented small in `review.py`, `checks.py` and are not yet shared. Move to a
-   shared package, or copy into the factory repo?
-9. **Jev removal.** The factory has no Jev or TypeSafe dependency, but the frozen `selfheal` package still does (gate, orchestrator,
-   setup wizard, docs). Removing it there means gutting a shelved package; the plan reads as "the new repo has none". Confirm that
-   leaving `selfheal` as is, frozen, is acceptable.
+8. ~~Engine extraction~~ **Done.** The sandbox, container abstraction and egress proxy live in `softwarefactory/sandbox/`; the factory imports nothing
+   from `selfheal`. Not extracted (re-implemented small in `review.py`, `checks.py`, or not yet needed): the GitHub App identity
+   (`github_auth`), the guardrail test image (`GuardSandbox`: checks run the repo's own commands on the host today, Q20), compose files.
+9. ~~Jev removal~~ **Done.** `jevbrief-eval/` (the `selfheal` package, its pipeline, wizard, evaluation fixtures, release workflows) is
+   deleted from the tree; it stays in git history at the tag `selfheal-final`. The factory is skill-based: decisions are skills plus code gates.
+   The evaluation fixtures that gave 0-unsafe on the old gate are therefore gone with it; rebuild a triage bench from real incidents (Q13).
 10. **New repo or this one?** The plan says "the first document of the new repo". The factory lives in `factory/` of this repo for now.
 11. **Who can trigger?** `triggerers` is an explicit list of chat user ids; empty means nobody. Per-channel and per-repo rules
     (Phase 5 "per-team settings") are not modelled.

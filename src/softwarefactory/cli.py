@@ -19,12 +19,17 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("-c", "--config", default="factory.toml")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("doctor", help="config valid, git present, OrbStack/Docker answers and the sandbox image exists")
+    sub.add_parser("sandbox-build", help="build the sandbox image (Claude Code + the egress proxy)")
     sub.add_parser("tasks", help="list tasks and their state")
     sub.add_parser("metrics", help="merged without human edits, rework rounds, time to PR, escalation rate, cost")
     sub.add_parser("audit-verify", help="check the audit log's hash chain")
     g = sub.add_parser("gate", help="what the escalation rules say about these files")
     g.add_argument("files", nargs="+")
     a = p.parse_args(argv)
+    if a.cmd == "sandbox-build":
+        from .sandbox import runner
+
+        return runner.build()
     try:
         cfg = config.load(a.config)
     except config.ConfigError as exc:

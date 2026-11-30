@@ -1,4 +1,5 @@
 import pytest
+
 from softwarefactory import checks, merge_brief
 from softwarefactory.config import Scope
 from softwarefactory.gate import Decision, Gate, combine

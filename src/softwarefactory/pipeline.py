@@ -57,6 +57,17 @@ def _skill(name: str) -> str:
     return (SKILLS / name / "SKILL.md").read_text()
 
 
+def stage_skills(role: str, kind: str = "") -> str:
+    """The skills one stage runs under. Every build session also gets `verify`; a bug gets `debug` (root cause before any fix)."""
+    names = {"implement": ["implement", "verify"], "rework": ["rework", "verify"]}.get(role, [role])
+    if kind == "bug" and role in ("implement", "rework"):
+        names.insert(1, "debug")
+    return "\n\n".join(_skill(n) for n in names)
+
+
+STOP_STATUS = re.compile(r"^STATUS:\s*(NEEDS_CONTEXT|BLOCKED)\b", re.M)
+
+
 class _Audited:
     """Wraps a runner so every call is a fresh session id, written to the audit log with its cost, whoever calls it."""
 
@@ -116,6 +127,15 @@ class Pipeline:
         if reasons:
             return self._escalate(task, reasons)
 
+        if (
+            verdict.kind == "feature"
+        ):  # a feature request is the one most likely to be ambiguous: ask before planning, never guess
+            asked = self._call(
+                task, "clarify", f"{_skill('clarify')}\n\n{triage.wrap_untrusted(text)}", READ_ONLY, str(cfg.repo), 0.5
+            )
+            if not asked.strip().lower().startswith("none"):
+                return self._escalate(task, ["questions before building", asked.strip()[:1200]])
+
         plan = self._call(task, "plan", f"{_skill('plan')}\n\n{triage.wrap_untrusted(text)}", READ_ONLY, str(cfg.repo), 0.5)
         d.store.transition(task, State.PLANNED, FACTORY)
         d.notify.post(task, f"Plan:\n{plan[:1500]}")
@@ -136,8 +156,12 @@ class Pipeline:
         feedback, last_review, owed = "", None, []
         while True:
             role = "rework" if feedback else "implement"
-            prompt = f"{_skill(role)}\n\n## Task\n{triage.wrap_untrusted(text)}\n\n## Plan\n{plan}\n\n## Feedback to answer\n{feedback or '(none)'}"
+            prompt = f"{stage_skills(role, kind)}\n\n## Task\n{triage.wrap_untrusted(text)}\n\n## Plan\n{plan}\n\n## Feedback to answer\n{feedback or '(none)'}"
             out = self._call(task, role, prompt, EDIT, task.worktree, 3.0)
+            if role == "implement" and (
+                stop := STOP_STATUS.search(out)
+            ):  # the session stopped instead of guessing: a person answers
+                return self._escalate(task, [f"the implementer reported {stop.group(1)}", out.strip()[-600:]])
             answers = self._answers(out) if role == "rework" else []
             if owed and answers and all(isinstance(a, dict) and a.get("action") == "disputed" for a in answers):
                 reasons = [str(a.get("reason", ""))[:200] for a in answers]

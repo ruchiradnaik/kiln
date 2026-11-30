@@ -1,6 +1,7 @@
 """The safety rules in SAFETY.md, one test each: the rules that must never bend."""
 
 import pytest
+
 from softwarefactory import config
 from softwarefactory.actors import FACTORY, Actor, HumanOnly, from_login, human, require_human
 from softwarefactory.agents import AgentError, assert_no_secrets

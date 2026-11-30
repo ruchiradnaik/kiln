@@ -2,6 +2,7 @@ import json
 import threading
 
 import pytest
+
 from softwarefactory import cli, knowledge, metrics, review, triage
 from softwarefactory.actors import FACTORY, human
 from softwarefactory.chat import McpChatAdapter, Message, ThreadNotifier, trigger_from, trigger_from_reaction
@@ -199,9 +200,8 @@ def test_metrics_and_the_cli(deps, cfg, capsys):
     assert '"escalate": true' in out
 
 
-def test_the_reused_engine_is_the_selfheal_sandbox_and_fits_the_agent_protocol():
-    pytest.importorskip("selfheal")
+def test_the_engine_is_the_local_sandbox_and_fits_the_agent_protocol():
     from softwarefactory import engine
 
     r = engine.sandboxed_runner("review")
-    assert r.step == "reviewer" and callable(r.run)
+    assert r.role == "review" and callable(r.run)

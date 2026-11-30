@@ -1,6 +1,7 @@
 import subprocess
 
 import pytest
+
 from softwarefactory import config
 from softwarefactory.actors import human
 from softwarefactory.audit import AuditLog

@@ -1,5 +1,5 @@
-"""The agent boundary. `AgentRunner` has the same shape as selfheal's ClaudeRunner, so `selfheal.sandbox.SandboxRunner` (Claude Code in the
-network-isolated container, no secrets, allowlisted egress) plugs in unchanged; see engine.py. Every call is a fresh session."""
+"""The agent boundary. `AgentRunner` is what sandbox.runner.SandboxRunner (Claude Code in the network-isolated container, no secrets,
+allowlisted egress) and the test FakeAgent both implement; see engine.py. Every call is a fresh session."""
 
 from __future__ import annotations
 
