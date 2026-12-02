@@ -1,0 +1,229 @@
+"""The conversation layer: what a person says in a chat thread becomes a task, and what the factory needs from them comes back as a thread
+message. It holds no policy: who may start work is `triggers.may_trigger`, what may be built is the pipeline's gate.
+
+    @factory build X       -> which repo? (asked if unclear) -> the person's twin discusses and proposes (if they opted in) -> "go" -> a task
+    @factory go            -> approves the twin's proposal, or a spec the factory posted
+    any other reply        -> goes to the twin, answers the factory's questions, or names the repo
+    @factory twin on|off   -> the person's own opt-in; nobody else can turn a twin on for them
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+from . import twins as twinmod
+from .actors import from_login
+from .agents import AgentRunner
+from .audit import AuditLog
+from .chat import ChatAdapter, Message
+from .config import Config
+from .pipeline import SPEC_APPROVED, Pipeline, _Audited, _skill
+from .repos import question, route
+from .tasks import State, Task, TaskStore
+from .triage import wrap_untrusted
+from .triggers import APPROVE_WORDS, Trigger, may_trigger, parse_command
+
+MAX_ROUNDS_PER_THREAD = 6  # answers a thread may feed back into one request before a person restates it
+READ_ONLY = ("Read", "Grep", "Glob")
+HELP = "Say `@factory build <what you want>`. In a thread, reply with `@factory go` to approve. `@factory twin on` opts your twin in."
+
+
+@dataclass
+class Convo:
+    """One thread's conversation before a task exists (and while the twin and the person settle the request)."""
+
+    key: str
+    user: str
+    request: str
+    repo: str = ""
+    phase: str = "repo"  # repo (asking which) | twin (discussing) | proposed (waiting for go) | running
+    replies: int = 0  # twin replies so far, capped by `twin_rounds`
+    proposal: str = ""
+    transcript: list[str] = field(default_factory=list)
+
+
+class Service:
+    def __init__(
+        self,
+        cfg: Config,
+        adapter: ChatAdapter,
+        pipeline_for: Callable[[str], Pipeline],
+        store: TaskStore,
+        audit: AuditLog,
+        twins: twinmod.TwinStore,
+        twin_agent: Callable[[], AgentRunner],
+        make_profile: Callable[[str, str], twinmod.TwinProfile],
+    ):
+        self.cfg, self.adapter, self.pipeline_for, self.store, self.audit = cfg, adapter, pipeline_for, store, audit
+        self.twins, self.twin_agent, self.make_profile = twins, twin_agent, make_profile
+
+    # ---- persistence of the pre-task conversation
+    def _convo_path(self, key: str) -> Path:
+        return self.cfg.state_dir / "convos" / (re.sub(r"[^\w-]", "_", key) + ".json")
+
+    def _load(self, key: str) -> Convo | None:
+        try:
+            return Convo(**json.loads(self._convo_path(key).read_text()))
+        except (FileNotFoundError, ValueError, TypeError):
+            return None
+
+    def _save(self, c: Convo) -> None:
+        p = self._convo_path(c.key)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps(asdict(c)))
+
+    # ---- entry
+    def handle(self, msg: Message) -> None:
+        cmd = None if msg.user_is_bot else parse_command(msg.text)
+        if cmd is None:
+            return
+        verb, rest = cmd
+        key = f"{msg.platform}:{msg.channel}:{msg.thread}"
+
+        def say(text: str) -> None:
+            self.adapter.post(msg.channel, msg.thread, text)
+
+        if verb == "help":
+            return say(HELP)
+        if verb == "twin":
+            return self._twin_consent(msg, rest, say)
+        if not may_trigger(from_login(msg.user), self.cfg):
+            self.audit.append("trigger.refused", "-", from_login(msg.user), key=key)
+            return say("You are not on the list of people who can start work here.")
+        if verb == "build":
+            return self._build(msg, key, rest, say) if rest else say(HELP)
+        if verb == "go":
+            return self._go(msg, key, say)
+        self._say(msg, key, rest, say)
+
+    # ---- twin opt-in
+    def _twin_consent(self, msg: Message, arg: str, say) -> None:
+        who = msg.user
+        if arg.lower() == "on":
+            repo = next(iter(self.cfg.registry().values())).path  # shortcut: ownership read from the default repo only
+            p = self.twins.opt_in(self.make_profile(str(repo), who))
+            self.audit.append("twin.opt_in", "-", from_login(who), owns=list(p.owns))
+            say(
+                f"[{p.actor.label}] I am on. I will talk through your requests with you before anything is built. `@factory twin off` removes me."
+            )
+        elif arg.lower() == "off":
+            self.twins.opt_out(who)
+            self.audit.append("twin.opt_out", "-", from_login(who))
+            say("Your twin is off and its profile is deleted.")
+        else:
+            say("`@factory twin on` or `@factory twin off`: only for yourself.")
+
+    # ---- a new request
+    def _build(self, msg: Message, key: str, text: str, say) -> None:
+        repo = route(text, self.cfg)
+        convo = Convo(key, msg.user, text, repo or "", "repo" if repo is None else "twin")
+        if repo is None:
+            self._save(convo)
+            return say(question(self.cfg))
+        self._begin(convo, msg, say)
+
+    def _begin(self, convo: Convo, msg: Message, say) -> None:
+        if self.twins.get(convo.user):
+            convo.phase = "twin"
+            convo.transcript = [f"{convo.user}: {convo.request}"]
+            self._twin_turn(convo, say)
+        else:
+            self._start(convo, convo.request, msg)
+
+    def _start(self, convo: Convo, text: str, msg: Message) -> None:
+        convo.phase = "running"
+        self._save(convo)
+        self.pipeline_for(convo.repo).start(
+            Trigger("chat", convo.key, text, from_login(convo.user), f"{msg.channel}/{msg.thread}", convo.repo)
+        )
+
+    # ---- the twin's turn
+    def _twin_turn(self, convo: Convo, say) -> None:
+        prof = self.twins.get(convo.user)
+        final = convo.replies >= self.cfg.twin_rounds
+        repos = "\n".join(f"- {n}: {r.description}" for n, r in self.cfg.registry().items())
+        prompt = (
+            f"{_skill('twin')}\n\n## You are the twin of {convo.user}\n"
+            f"Owns: {', '.join(prof.owns) or '-'}\nConventions: {'; '.join(prof.conventions) or '-'}\n"
+            f"Preferences: {'; '.join(prof.preferences) or '-'}\nPast decisions: {'; '.join(prof.chat_decisions) or '-'}\n\n"
+            f"## Repositories\n{repos}\nThe request is for: {convo.repo}\n\n## Thread so far\n{wrap_untrusted(chr(10).join(convo.transcript))}"
+            + ("\n\nThis is the last round: answer with PROPOSAL:." if final else "")
+        )
+        try:
+            agent = _Audited(self.twin_agent(), self.audit, "-", "twin")
+            out = agent.run(
+                prompt, allowed_tools=READ_ONLY, timeout_s=600, max_cost_usd=0.5, cwd=str(self.cfg.for_repo(convo.repo).repo)
+            ).strip()
+        except Exception as exc:  # noqa: BLE001 - fail closed: nothing starts without the discussion
+            self._save(convo)
+            return say(f"[twin of {convo.user}] I could not answer ({type(exc).__name__}). A person needs to take this one.")
+        label = twinmod.TwinProfile(convo.user, True).actor.label
+        if out.upper().startswith("PROPOSAL:"):
+            convo.proposal, convo.phase = out[9:].strip(), "proposed"
+            say(f"[{label}] I will build this:\n{convo.proposal}\n\nReply `@factory go` to start, or tell me what to change.")
+        else:
+            convo.replies += 1
+            convo.phase = "twin"
+            convo.transcript.append(f"twin: {out}")
+            if final:  # the cap is the cap: fall back to the person's own words and let them decide
+                convo.proposal, convo.phase = convo.request, "proposed"
+                say(
+                    f"[{label}] {out[:1200]}\n\nWe are at the round limit. Reply `@factory go` to build your original request, or restate it."
+                )
+            else:
+                say(f"[{label}] {out[:1500]}")
+        self._save(convo)
+
+    # ---- go and replies
+    def _awaiting(self, key: str) -> Task | None:
+        """The latest task in this thread (or one split from it), if it is waiting on an answer."""
+        mine = [t for t in self.store.all() if t.trigger["key"] == key or t.trigger["key"].startswith(key + "#")]
+        return mine[-1] if mine and mine[-1].state is State.ESCALATED and mine[-1].awaiting else None
+
+    def _go(self, msg: Message, key: str, say) -> None:
+        if task := self._awaiting(key):
+            return self._resume(task, "go", msg, say)
+        convo = self._load(key)
+        if not convo or convo.phase not in ("twin", "proposed"):
+            return say("There is nothing waiting for a go in this thread.")
+        if msg.user != convo.user:
+            return say(f"Only {convo.user} can start this one.")
+        prof = self.twins.get(convo.user)
+        if prof:
+            prof.perform("build")  # a twin builds only what its person agreed to
+            self.audit.append("twin.build", "-", prof.actor, key=key, by=msg.user)
+        text = convo.proposal or f"{convo.request}\n\nDiscussion:\n" + "\n".join(convo.transcript)
+        self._start(convo, text, msg)
+
+    def _say(self, msg: Message, key: str, text: str, say) -> None:
+        convo = self._load(key)
+        if convo and convo.phase == "repo":
+            convo.repo = route(text, self.cfg) or ""
+            if not convo.repo:
+                return say(question(self.cfg))
+            return self._begin(convo, msg, say)
+        if convo and convo.phase in ("twin", "proposed"):
+            convo.transcript.append(f"{msg.user}: {text}")
+            convo.phase = "twin"
+            return self._twin_turn(convo, say)
+        if task := self._awaiting(key):
+            return self._resume(task, text, msg, say)
+        say(HELP)
+
+    def _resume(self, task: Task, answer: str, msg: Message, say) -> None:
+        """An answer to what the factory asked becomes a new task for the same thread, from the original request plus the Q and A.
+        Triage and the gate run again from scratch, so an answer can never talk the pipeline past a hard stop."""
+        key = task.trigger["key"]
+        if sum(t.trigger["key"] == key for t in self.store.all()) > MAX_ROUNDS_PER_THREAD:
+            return say("This thread has gone back and forth too many times. Please restate the request in a new message.")
+        reason, detail = (task.escalation + ["", ""])[:2]
+        if reason == "spec for approval" and answer.strip().lower().rstrip(".!") in APPROVE_WORDS:
+            text = f"{task.request}\n\n{SPEC_APPROVED}\n{detail}"
+        else:
+            text = f"{task.request}\n\nThe factory asked:\n{detail}\n\nAnswer from {msg.user}:\n{answer}"
+        self.audit.append("task.resumed", task.id, from_login(msg.user), key=key)
+        self.pipeline_for(task.repo).start(Trigger("chat", key, text, from_login(msg.user), task.trigger["thread"], task.repo))

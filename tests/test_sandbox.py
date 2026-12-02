@@ -193,3 +193,35 @@ def test_proxy_tunnels_connect_and_forwards_plain_http_for_allowed_targets():
 
 def test_proxy_refuses_to_start_without_an_allowlist():
     assert egress_proxy.main(["--listen", "127.0.0.1:0"]) == 2
+
+
+def test_codex_reviews_through_its_own_allowlist_and_credential_and_never_writes(tmp_path, ws):
+    fake = FakeEngine(result="the review text\n")
+    env = {"OPENAI_API_KEY": "sk-openai-secret"}
+    r = SandboxRunner("review", agent="codex", model="gpt-5", execute=fake, sleep=lambda s: None, which=lambda n: f"/usr/bin/{n}",
+                      env={**env, "FACTORY_SANDBOX_LOG_DIR": str(tmp_path / "logs")})  # fmt: skip
+    assert go(r, ws) == "the review text"
+    argv = claude_run(fake)
+    assert "codex" in argv and "exec" in argv and ["-m", "gpt-5"] == argv[argv.index("-m") : argv.index("-m") + 2]
+    assert "OPENAI_API_KEY" in argv and "sk-openai-secret" not in " ".join(argv) and mounts(argv)[0].endswith(":/workspace:ro")
+    proxy = " ".join(" ".join(a) for a, _ in fake.calls if "--allow" in a)
+    assert "api.openai.com:443" in proxy and "api.anthropic.com:443" not in proxy  # each agent reaches only its own API
+    with pytest.raises(SandboxError, match="only allowed for read-only"):
+        SandboxRunner("implement", agent="codex")
+    with pytest.raises(SandboxError, match="no Codex credential"):
+        go(make_codex(tmp_path, {}), ws)
+    with pytest.raises(SandboxError, match="no answer"):
+        go(make_codex(tmp_path, env, FakeEngine(result="  ")), ws)
+
+
+def make_codex(tmp_path, env, fake=None):
+    return SandboxRunner("review", agent="codex", execute=fake or FakeEngine(), sleep=lambda s: None, which=lambda n: f"/usr/bin/{n}",
+                         env={**env, "FACTORY_SANDBOX_LOG_DIR": str(tmp_path / "logs")})  # fmt: skip
+
+
+def test_the_claude_reviewer_can_name_a_model(tmp_path, ws):
+    fake = FakeEngine()
+    r = SandboxRunner("review", model="claude-opus-5-5", execute=fake, sleep=lambda s: None, which=lambda n: f"/usr/bin/{n}",
+                      env={**KEY, "FACTORY_SANDBOX_LOG_DIR": str(tmp_path / "logs")})  # fmt: skip
+    go(r, ws)
+    assert "--model" in claude_run(fake) and "claude-opus-5-5" in claude_run(fake)

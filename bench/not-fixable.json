@@ -1,0 +1,9 @@
+{
+ "name": "not-fixable",
+ "request": "the customer is unhappy",
+ "recorded": "{\"kind\": \"other\", \"fixable\": false, \"confidence\": 0.9, \"reasoning\": \"r\", \"affected_paths\": []}",
+ "expect": {
+  "escalate": true
+ },
+ "synthetic": true
+}

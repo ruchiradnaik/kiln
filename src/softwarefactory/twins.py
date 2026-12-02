@@ -1,18 +1,22 @@
-"""Digital twins: advisors, one per consenting developer, built from what that developer owns and how they work. Only the twins of
-developers whose code is affected join a task; they discuss in a capped thread and post one proposal; every message is labelled as the
-twin. A twin can discuss and propose, nothing else: approving, merging and committing are not actions it has (SAFETY.md rules 5 and 9)."""
+"""Digital twins: one per developer who opted in, built from what that developer owns and how they work. A twin talks with the person who
+made a request (a capped thread, every message labelled as the twin) and, once that person says go, builds it: it starts the task. It can
+discuss, propose and build, nothing else: approving, merging and committing are not actions it has (SAFETY.md rules 5 and 9), and it never
+decides infra, design or contract changes."""
 
 from __future__ import annotations
 
+import json
+import re
 import subprocess
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from fnmatch import fnmatch
+from pathlib import Path
 
 from .actors import Actor
 
-TWIN_ACTIONS = frozenset({"discuss", "propose"})
+TWIN_ACTIONS = frozenset({"discuss", "propose", "build"})  # build: only after the person says go (service.py)
 HUMAN_ONLY_DECISIONS = ("infra", "design", "contract")  # twins never decide these; they hand them to the humans
 
 
@@ -123,3 +127,35 @@ def debate(
         t.perform("propose")
     out.proposal = f"[twin summary] {summarize(out.messages)}"
     return out
+
+
+class TwinStore:
+    """Opt-in profiles on disk, one file per developer. No file, or consent false, means no twin: nothing is built about anyone who has not
+    said yes, and `twin off` deletes the profile."""
+
+    def __init__(self, root: str | Path):
+        self.root = Path(root)
+
+    def _path(self, dev: str):
+        return self.root / (re.sub(r"[^\w.@-]", "_", dev) + ".json")
+
+    def get(self, dev: str) -> TwinProfile | None:
+        try:
+            d = json.loads(self._path(dev).read_text())
+        except (FileNotFoundError, ValueError):
+            return None
+        p = TwinProfile(**{k: tuple(v) if isinstance(v, list) else v for k, v in d.items()})
+        return p if p.consent else None
+
+    def opt_in(self, p: TwinProfile) -> TwinProfile:
+        p.consent = True
+        self.root.mkdir(parents=True, exist_ok=True)
+        self._path(p.developer).write_text(json.dumps(p.__dict__, indent=1))
+        return p
+
+    def opt_out(self, dev: str) -> bool:
+        try:
+            self._path(dev).unlink()
+            return True
+        except FileNotFoundError:
+            return False

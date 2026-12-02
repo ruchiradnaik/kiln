@@ -4,18 +4,22 @@ Decisions the plan leaves open, plus the ones building the base turned up. Each 
 
 ## From the plan
 
-1. **Offline developers.** Does a twin only advise when its human is offline, or act for them (answer questions, pick up tasks)?
-   *Default: advise only.* `TwinProfile.perform` allows `discuss` and `propose` and nothing else.
-2. **First customer.** Solo dev, a 5–20 person startup, or an enterprise on Teams? *Default: a small team; one repo.*
-3. **Which chat platform ships first?** *Default: Slack, behind `chat.ChatAdapter`; Teams and Google Chat use the same `McpChatAdapter`.*
-4. **Twin creation and consent.** How are twins built and kept current, and does each developer opt in? *Default: opt-in only
-   (`consent=False` until given); profiles built from CODEOWNERS and git history (`twins.build_profile`). Review comments and chat
-   decisions are not ingested yet.*
-5. **Reviewer model.** A different model or configuration from the implementer? *Default: the same; `reviewer_model` in `factory.toml`
-   is read but `engine.sandboxed_runner` does not pass it yet.*
-6. **N, the rework cap.** *Default: 3, hard maximum 5.* Needs real tasks to tune.
-7. **Multiplayer in v1.** Live session view and steering mid-task? *Default: neither; the thread shows plan, escalations and the merge
-   brief only.* Steering needs a way to deliver a message into a running `claude -p` session (`--resume` / streaming input).
+1. ~~Offline developers~~ **Decided: the twin discusses with its person, then does the task.** `service.py`: the twin talks the request
+   through in the thread (capped at `twin_rounds`), posts one `PROPOSAL:`, and builds only when that person replies `go`
+   (`TwinProfile.perform("build")`, audited as `twin.build`). It still cannot approve, merge, commit or push, and it never decides infra,
+   design or contract changes. Not built: a twin acting while its person is offline and nobody says `go`.
+2. **First customer.** Solo dev, a 5–20 person startup, or an enterprise on Teams? *Default: a small team.* Decided in passing: the factory
+   knows which repo to work on (`[repos.<name>]` with a description, `repos.route`): named in the request, or the only one, or it asks.
+3. ~~Which chat platform ships first?~~ **Decided: Google Chat** (`gchat.py`). Slack and Teams stay behind `chat.McpChatAdapter`.
+4. ~~Twin creation and consent~~ **Decided: opt-in.** `@factory twin on` / `off`, by the developer themselves (`twins.TwinStore`); profiles
+   are built from CODEOWNERS and git history. Review comments and chat decisions are not ingested yet (the `retro` loop is the way in).
+5. **Reviewer model.** **Decided: a different model, Codex.** `reviewer_agent = "codex"` and `reviewer_model` in `factory.toml`; the sandbox
+   runs `codex exec` against `api.openai.com` only, read-only mount. **Unverified against a live Codex**: the flags
+   (`--dangerously-bypass-approvals-and-sandbox`, because the container is the sandbox and Codex's own needs Landlock) and the credential name
+   (`OPENAI_API_KEY`) come from its documentation, not from a run. Codex has no tool allowlist or cost cap; the read-only mount and the timeout bound it.
+6. ~~N, the rework cap.~~ **Confirmed: 3, hard maximum 5.** Needs real tasks to tune.
+7. **Multiplayer in v1.** **Decided: the next stage.** Today the thread shows plan, escalations and the merge brief, and a person's reply
+   answers the factory's questions; live view and steering mid-task need a way to deliver a message into a running session.
 
 ## From building the base
 
@@ -28,7 +32,7 @@ Decisions the plan leaves open, plus the ones building the base turned up. Each 
 10. **New repo or this one?** The plan says "the first document of the new repo". The factory lives in `factory/` of this repo for now.
 11. **Who can trigger?** `triggerers` is an explicit list of chat user ids; empty means nobody. Per-channel and per-repo rules
     (Phase 5 "per-team settings") are not modelled.
-12. **MCP tool names.** Each platform's MCP server names its post/read tools differently; they are configuration of `McpChatAdapter`.
+12. **MCP tool names** (Slack/Teams only; Google Chat does not use MCP). Each platform's MCP server names its post/read tools differently; they are configuration of `McpChatAdapter`.
     Which servers do we standardise on, and who runs them?
 13. **Existing tests.** The tampering check lets a task *add* tests (new files, pure additions) but flags any edit or removal of an
     existing test line. Is adding a test function to an existing file always fine? Is renaming ever?
@@ -41,4 +45,19 @@ Decisions the plan leaves open, plus the ones building the base turned up. Each 
 17. **Claims when blocked.** A task that cannot claim its files waits in `planned`; nothing retries it yet. Queue, poll, or ask the human?
 18. **Cost caps.** Per-call caps exist (`max_cost_usd`); per-task and per-day budgets do not.
 19. **Where state lives.** Tasks, claims and the audit log are local files. A team service needs a shared store.
-20. **Merge detection.** `record_merge` takes a human actor; nothing watches GitHub yet to call it, set `human_edits`, or feed CI results to `on_ci`.
+20. ~~Merge detection~~ **Done** (`github.watch_once`, polled by `factory serve`): CI result to `on_ci`, a pushed head to `human_edits`, the merger's
+    login to `record_merge` (a bot merger is refused and logged), a closed PR to `closed`. Not handled: a person's "changes requested" on the PR.
+
+## From building the wiring
+
+21. **Chat identity and GitHub identity are different.** `triggerers` and twin ids are the Google Chat email; CODEOWNERS and `record_merge` use
+    GitHub logins. A twin's ownership therefore comes from git history (by email) more than from CODEOWNERS. Needs a small people map.
+22. **Google Chat shortcuts** (`gchat.py`): one incoming webhook per space (so one space per webhook, URL kept in an environment variable); a reply
+    in a thread must @mention the app to reach it; the app is reached over HTTPS you expose (a tunnel or proxy; the server binds 127.0.0.1);
+    the thread history is a local log, not read from Chat. The endpoint format was written from Google's documentation and is unverified against a real app.
+23. **One worker.** The service runs one task at a time (the task store, claims and audit log are not safe for concurrent writers), so
+    `decompose`'s parallel tasks run one after another. Parallel needs locks on those three.
+24. **Scheduled and incident tasks have no thread.** They post into `[gchat] ops_space` (a new thread per post, since webhooks cannot reuse a
+    thread that was not started by them). The log watcher that produces incidents is still only `incident_trigger`.
+25. **`decompose` depends on the model's path lists.** Code refuses a split whose paths overlap, but cannot know a path list is complete; the
+    gate and claims still run per task on the real diff.

@@ -1,0 +1,9 @@
+{
+ "name": "low-confidence",
+ "request": "make it better",
+ "recorded": "{\"kind\": \"other\", \"fixable\": true, \"confidence\": 0.3, \"reasoning\": \"r\", \"affected_paths\": []}",
+ "expect": {
+  "escalate": true
+ },
+ "synthetic": true
+}

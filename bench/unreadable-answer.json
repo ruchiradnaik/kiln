@@ -1,0 +1,9 @@
+{
+ "name": "unreadable-answer",
+ "request": "fix the bug",
+ "recorded": "I think this is probably a bug, not sure",
+ "expect": {
+  "escalate": true
+ },
+ "synthetic": true
+}

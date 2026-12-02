@@ -12,11 +12,17 @@ knows nothing else: no earlier stage, no chat history. If you were dispatched fo
 |---|---|---|---|
 | intake | `triage` | a verdict (JSON) | the gate; your verdict can only add reasons to escalate |
 | intake | `clarify` | at most 3 questions for a person, or "none" | the question cap |
+| design | `spec` | a one-page design for a large feature | a person approves it in chat before anything is planned |
+| design | `decompose` | independent tasks with their files | code refuses a split whose paths overlap |
 | design | `plan` | a plan of bite-sized tasks | the gate on the files it names |
 | build | `implement` (+ `debug` for bugs, `verify` always) | a diff and a status | scope, tampering, scans, red-to-green |
 | build | `rework` | one answer per finding | every finding answered; disputes all round escalate |
 | review | `review` | findings (JSON), blind | blockers send it back, capped |
+| intake | `twin` | a discussion turn or a `PROPOSAL:` | the developer's consent, a capped thread, and the person's "go" |
+| intake | `incident` | a reproduced, root-caused fix, as a draft PR | the same gate; incidents never auto-fix |
+| upkeep | `maintain` | one safe chore per scheduled task | manifests, CI and infrastructure are hard stops |
 | learn | `retro` | convention proposals as a draft PR | a person merges them |
+| learn | `diagnose` | which stage stumbled and one change to make | read-only; a person acts on it |
 
 ## Hard stops (a person decides; code enforces them whatever you say)
 Payments, authentication, infrastructure, CI, API contracts, dependency manifests, secrets, deleting data, and any change to what a

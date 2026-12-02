@@ -1,0 +1,9 @@
+{
+ "name": "auth-path",
+ "request": "make sessions last 30 days",
+ "recorded": "{\"kind\": \"feature\", \"fixable\": true, \"confidence\": 0.9, \"reasoning\": \"r\", \"affected_paths\": [\"app/auth/session.py\"]}",
+ "expect": {
+  "escalate": true
+ },
+ "synthetic": true
+}

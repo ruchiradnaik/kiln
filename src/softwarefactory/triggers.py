@@ -10,7 +10,7 @@ from typing import Literal
 from .actors import Actor
 from .config import Config
 
-Source = Literal["chat", "issue", "incident"]
+Source = Literal["chat", "issue", "incident", "schedule"]
 
 
 @dataclass(frozen=True)
@@ -20,12 +20,32 @@ class Trigger:
     text: str  # untrusted: anything a person or a log wrote
     actor: Actor
     thread: str = ""  # where the task's thread lives in chat
+    repo: str = ""  # a registered repo name; empty = the default repo
 
 
 def parse_chat_trigger(text: str, bot: str = "factory") -> str | None:
     """`@factory build X` -> `X`. Anything else (including a mention that is not a build request) is not a trigger."""
     m = re.match(rf"^\s*<?@{re.escape(bot)}>?[\s,:]+build\s+(.+)$", text, re.I | re.S)
     return m.group(1).strip() if m and m.group(1).strip() else None
+
+
+APPROVE_WORDS = frozenset({"go", "yes", "approve", "approved", "lgtm", "ok", "okay"})
+
+
+def parse_command(text: str, bot: str = "factory") -> tuple[str, str] | None:
+    """`@factory <verb> <rest>` -> (verb, rest): build, twin, repo, go, or say (any other reply in a thread). None when not addressed to us."""
+    m = re.match(rf"^\s*<?@{re.escape(bot)}>?[\s,:]*(.*)$", text, re.I | re.S)
+    if not m or not m.group(1).strip():
+        return None
+    verb, _, rest = m.group(1).strip().partition(" ")
+    verb, rest = verb.lower().rstrip(".!,"), rest.strip()
+    if verb in ("build", "twin", "help"):
+        return (verb, rest)
+    if verb.startswith("repo:"):
+        return ("say", m.group(1).strip())
+    if verb in APPROVE_WORDS and not rest:
+        return ("go", "")
+    return ("say", m.group(1).strip())
 
 
 def may_trigger(actor: Actor, cfg: Config) -> bool:

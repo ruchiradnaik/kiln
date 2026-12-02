@@ -1,0 +1,9 @@
+{
+ "name": "infra-class",
+ "request": "move the service to a bigger instance",
+ "recorded": "{\"kind\": \"infra\", \"fixable\": true, \"confidence\": 0.9, \"reasoning\": \"r\", \"affected_paths\": [\"deploy/main.tf\"]}",
+ "expect": {
+  "escalate": true
+ },
+ "synthetic": true
+}

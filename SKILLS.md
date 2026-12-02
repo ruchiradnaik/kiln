@@ -27,34 +27,35 @@ stage, so no discovery step is needed); the human-in-the-terminal brainstorming 
 | Stage | Skill | Wired in code |
 |---|---|---|
 | Intake | `triage` | `triage.py`, `gate.py` |
-| Clarify (features only) | `clarify` | `pipeline.run`: anything but `none` escalates the questions to the thread |
+| Talk it through (opt-in) | `twin` | `service.py`: capped thread, one `PROPOSAL:`, builds only on the person's `go` |
+| Clarify (features only) | `clarify` | `pipeline.run`: anything but `none` escalates the questions; the person's reply resumes the task |
+| Spec (large features) | `spec` | `pipeline.run`: a feature touching `spec_min_paths` paths posts a one-page design; `go` approves it |
+| Split (after an approved spec) | `decompose` | `pipeline._decompose`: independent subtasks; code refuses overlapping paths |
 | Design | `plan` | `pipeline.run` |
 | Build | `implement` + `verify` (+ `debug` for bugs) | `pipeline.stage_skills`, `checks.py`, red-to-green |
 | Rework | `rework` + `verify` | `review.validate_rework` |
 | Review | `review` | `review.py` (blind) |
-| Learn | `retro` | **not wired**: needs a scheduler (below) |
+| Incident | `incident` (+ `debug`) | `stage_skills`: added to triage and every build session of an incident trigger |
+| Upkeep | `maintain` | `schedule.py`: a `[[schedule]]` entry is an ordinary trigger through the same gate |
+| Learn | `retro` | `schedule.py`: weekly, with `retro_evidence` (findings, rework, human edits, escalations); a draft PR |
+| Diagnose | `diagnose` | `factory diagnose <task> [--explain]`: the audit timeline, then the skill |
 
-## How to automate the rest of the SDLC (roadmap, in order of value)
+## The SDLC roadmap, and where each item stands
 
-Each item is a skill plus a code gate; none is built yet. The pattern is always: the skill produces a proposal, code checks it, a human
-approves the irreversible step.
+Each item is a skill plus a code gate: the skill produces a proposal, code checks it, a human approves the irreversible step.
 
-1. **`spec` (brainstorming, for projects).** A larger request becomes a one-page design in the thread (problem, options with a
-   recommendation, out of scope), approved by a person with a reaction before `plan` runs. Today `clarify` covers the small case.
-2. **`decompose`.** A plan with more than N tasks is split into independent tasks that each get their own worktree and file claim
-   (`claims.py` already prevents overlap), so independent tasks run in parallel. This is superpowers' `dispatching-parallel-agents`, with
-   our claims as the safety.
-3. **`test-first` bench.** Turn `TriageBench` into a bench for every skill: a set of recorded requests with the expected escalation
-   or verdict, run in CI against a recorded model run. This is how a skill change gets a test (below).
-4. **`incident`** (the log watcher already produces `incident_trigger`): `triage → debug → implement`, always a draft PR, never an
-   auto-fix on production paths.
-5. **`maintain`**: scheduled tasks as ordinary triggers with the same gate: dependency bumps (manifests are a hard stop, so a person
-   merges), flaky-test quarantine, dead-code removal, doc drift against code.
-6. **`release`**: a merge brief for the release PR (changelog from merged briefs, risk roll-up). The tag and deploy stay with a person.
-7. **`retro` on a schedule**: weekly, reads the audit log and review findings, proposes `.factory/conventions.md` changes as a draft PR.
-   This closes the loop: repeated review findings become conventions the next implementer reads (`knowledge.py`).
-8. **`diagnose-factory`** (superpowers' `diagnosing-superpowers`): when a task escalated or looped, a skill reads the audit log for it
-   and reports which stage stumbled and why, so skill fixes are driven by evidence, not impressions.
+| # | Item | Status |
+|---|---|---|
+| 1 | `spec` | Built and wired (`pipeline.run`, approved with `go` in chat). Tested with scripted agents only |
+| 2 | `decompose` | Built and wired; subtasks run one after another, not in parallel (Q23); overlap check is code |
+| 3 | The bench | Built for triage and the path gate (`factory bench`, `bench/*.json`, run in the test suite). The recorded answers are synthetic; `--live` runs the real skill. Benches for the other skills are not built |
+| 4 | `incident` | Skill and wiring built. The log watcher that raises incidents is not (Q24) |
+| 5 | `maintain` | Skill and the scheduler built. No dependency bumps: manifests are caught by a check, so a person does those |
+| 6 | `release` | Built as code only (`factory release`: merged tasks, what to read first, what is open). No skill: nothing in it needs a model. The tag and deploy stay with a person |
+| 7 | `retro` on a schedule | Built (`[[schedule]] name = "retro"`). Turns repeated findings into convention proposals as a draft PR |
+| 8 | `diagnose` | Built (`factory diagnose`). A person decides what to change |
+
+None of these has run against a real model yet: the unit tests prove the wiring and the gates, not the skills' quality.
 
 ## Testing a skill (writing-skills, adapted)
 
@@ -63,4 +64,4 @@ A skill is behaviour, so it gets a failing test first:
 2. Record what the model did wrong, in its own words: those excuses go in the skill's rationalization table.
 3. Change the skill; the scenario must now pass. Loopholes found later become new rows.
 4. `tests/test_skills.py` keeps structure honest (frontmatter, "Use when…", every stage has a skill and a sandbox role, the index lists
-   every skill). Behavioural scenarios need a model and live in the bench (item 3 above), not in the unit suite.
+   every skill). Behavioural scenarios need a model and live in the bench (item 3 above, `--live`), not in the unit suite.

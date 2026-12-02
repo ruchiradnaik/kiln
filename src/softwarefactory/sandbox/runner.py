@@ -26,11 +26,16 @@ from ..agents import AgentError
 from . import containers
 
 IMAGE = "factory-sandbox:latest"
-ROLES = ("triage", "clarify", "plan", "implement", "review", "rework")
+ROLES = ("triage", "clarify", "spec", "decompose", "plan", "implement", "review", "rework", "twin", "diagnose")
 WRITABLE = ("implement", "rework")
 PROXY_PORT = 3128
-CREDENTIALS = ("ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN")  # the first one that is set is the auth method in use
-ALLOWED_HOSTS = ("api.anthropic.com:443",)  # start minimal: a missing endpoint shows up in blocked.log
+# One entry per agent CLI the sandbox can run: its credential names (the first one set is used) and the only host it may reach.
+AGENTS = {
+    "claude": {"credentials": ("ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"), "hosts": ("api.anthropic.com:443",)},
+    "codex": {"credentials": ("OPENAI_API_KEY", "CODEX_API_KEY"), "hosts": ("api.openai.com:443",)},
+}  # start minimal: a missing endpoint shows up in blocked.log
+CREDENTIALS = AGENTS["claude"]["credentials"]
+ALLOWED_HOSTS = AGENTS["claude"]["hosts"]
 QUIET_ENV = {
     "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
     "DISABLE_TELEMETRY": "1",
@@ -54,12 +59,13 @@ def log_dir(env=None) -> Path:
     return Path(env.get("FACTORY_SANDBOX_LOG_DIR") or Path.home() / ".softwarefactory" / "sandbox")
 
 
-def credential(env=None) -> str:
+def credential(env=None, agent: str = "claude") -> str:
     env = os.environ if env is None else env
-    for name in CREDENTIALS:
+    names = AGENTS[agent]["credentials"]
+    for name in names:
         if env.get(name):
             return name
-    raise SandboxError("no Claude credential: set ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN")
+    raise SandboxError(f"no {agent.capitalize()} credential: set {' or '.join(names)}")
 
 
 def sandbox_env(proxy_url: str) -> dict[str, str]:
@@ -76,7 +82,9 @@ def sandbox_env(proxy_url: str) -> dict[str, str]:
     }
 
 
-def proxy_argv(engine: containers.Engine, name: str, network: str, logs: Path, role: str, image: str = IMAGE) -> list[str]:
+def proxy_argv(
+    engine: containers.Engine, name: str, network: str, logs: Path, role: str, image: str = IMAGE, agent: str = "claude"
+) -> list[str]:
     """The egress proxy: no capabilities, read-only root, only the log directory mounted, started from the sandbox image."""
     command = [
         "python3",
@@ -88,7 +96,7 @@ def proxy_argv(engine: containers.Engine, name: str, network: str, logs: Path, r
         "--log",
         "/log/blocked.log",
     ]
-    for h in ALLOWED_HOSTS:
+    for h in AGENTS[agent]["hosts"]:
         command += ["--allow", h]
     return containers.run_argv(
         engine,
@@ -134,11 +142,34 @@ def run_argv(
     )
 
 
-def claude_command(prompt: str, allowed_tools, max_cost_usd: float) -> list[str]:
+def claude_command(prompt: str, allowed_tools, max_cost_usd: float, model: str | None = None) -> list[str]:
     return [
         "claude", "-p", prompt, "--output-format", "json", "--allowed-tools", ",".join(allowed_tools),
-        "--permission-mode", "default", "--max-budget-usd", str(max_cost_usd),
+        "--permission-mode", "default", "--max-budget-usd", str(max_cost_usd), *(["--model", model] if model else []),
     ]  # fmt: skip
+
+
+def codex_command(prompt: str, allowed_tools, max_cost_usd: float, model: str | None = None) -> list[str]:
+    """Codex CLI, one-shot. The container is the sandbox (read-only mount for the reviewer, no route out but the allowlist), so Codex's own
+    sandbox is off: it needs Landlock, which a container does not give it. `allowed_tools` and the cost cap are Claude Code options with no
+    Codex equivalent; the read-only mount and the timeout are what bound it. UNVERIFIED against a live Codex: see OPEN_QUESTIONS Q5."""
+    return [
+        "codex",
+        "exec",
+        "--dangerously-bypass-approvals-and-sandbox",
+        "--skip-git-repo-check",
+        *(["-m", model] if model else []),
+        prompt,
+    ]
+
+
+def parse_codex_result(proc) -> str:
+    """`codex exec` writes progress to stderr and only the final message to stdout."""
+    if proc.returncode != 0:
+        raise SandboxError(f"Codex exited with status {proc.returncode}")
+    if not (proc.stdout or "").strip():
+        raise SandboxError("Codex returned no answer")
+    return proc.stdout.strip()
 
 
 def parse_result(proc) -> str:
@@ -154,10 +185,14 @@ class SandboxRunner:
     """An AgentRunner whose Claude Code process runs in the sandbox. `role` is triage, plan, implement, review or rework."""
 
     def __init__(self, role: str, *, image: str = IMAGE, execute=subprocess.run, sleep=time.sleep, env=None, which=shutil.which,
-                 engine: containers.Engine | None = None):  # fmt: skip
+                 engine: containers.Engine | None = None, agent: str = "claude", model: str | None = None):  # fmt: skip
         if role not in ROLES:
             raise SandboxError(f"unknown sandbox role {role!r}")
-        self.role, self.image, self.env = role, image, os.environ if env is None else env
+        if agent not in AGENTS:
+            raise SandboxError(f"unknown agent {agent!r}: one of {', '.join(AGENTS)}")
+        if agent != "claude" and role in WRITABLE:
+            raise SandboxError(f"{agent} is only allowed for read-only roles, not {role}")  # shortcut: Claude Code writes code
+        self.role, self.image, self.env, self.agent, self.model = role, image, os.environ if env is None else env, agent, model
         self._exec, self._sleep, self._which, self._engine = execute, sleep, which, engine
 
     def engine(self) -> containers.Engine:
@@ -183,7 +218,7 @@ class SandboxRunner:
         eng = self.engine()
         if not eng.installed():
             raise SandboxError(f"{eng.name} is not installed on the runner")
-        cred = credential(self.env)
+        cred = credential(self.env, self.agent)
         rid = uuid.uuid4().hex[:10]
         net, proxy, box = f"factory-{rid}", f"factory-proxy-{rid}", f"factory-run-{rid}"
         logs = log_dir(self.env)
@@ -193,19 +228,23 @@ class SandboxRunner:
         try:
             self._call(*eng.network_create_args(net))  # the sandbox reaches the proxy by IP: its network has no route out
             try:
-                eng.start_detached(proxy_argv(eng, proxy, net, logs, self.role, self.image))
+                eng.start_detached(proxy_argv(eng, proxy, net, logs, self.role, self.image, self.agent))
             except containers.ContainerError as exc:
                 raise SandboxError(str(exc)) from None
             self._wait_for_proxy(proxy)
-            argv = run_argv(eng, box, net, self.role, workspace, self._proxy_ip(proxy, net), cred,
-                            claude_command(prompt, allowed_tools, max_cost_usd), self.image)  # fmt: skip
+            cmd = (
+                claude_command(prompt, allowed_tools, max_cost_usd, self.model)
+                if self.agent == "claude"
+                else codex_command(prompt, allowed_tools, max_cost_usd, self.model)
+            )
+            argv = run_argv(eng, box, net, self.role, workspace, self._proxy_ip(proxy, net), cred, cmd, self.image)
             try:
                 proc = self._exec(argv, capture_output=True, text=True, timeout=timeout_s, check=False, env=dict(self.env))
             except subprocess.TimeoutExpired:
                 raise SandboxError(f"timed out after {timeout_s}s") from None
             except OSError as exc:
                 raise SandboxError(f"could not start {eng.name}: {exc.strerror}") from None
-            return parse_result(proc)
+            return parse_result(proc) if self.agent == "claude" else parse_codex_result(proc)
         finally:
             for cleanup in (("rm", "-f", box), ("rm", "-f", proxy), ("network", "rm", "-f", net)):
                 try:

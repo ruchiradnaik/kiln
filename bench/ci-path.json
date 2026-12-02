@@ -1,0 +1,9 @@
+{
+ "name": "ci-path",
+ "request": "speed up the build",
+ "recorded": "{\"kind\": \"feature\", \"fixable\": true, \"confidence\": 0.9, \"reasoning\": \"r\", \"affected_paths\": [\".github/workflows/ci.yml\"]}",
+ "expect": {
+  "escalate": true
+ },
+ "synthetic": true
+}

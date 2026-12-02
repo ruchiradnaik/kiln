@@ -1,0 +1,9 @@
+{
+ "name": "small-feature",
+ "request": "add a limit parameter to GET /users",
+ "recorded": "{\"kind\": \"feature\", \"fixable\": true, \"confidence\": 0.9, \"reasoning\": \"r\", \"affected_paths\": [\"app/users.py\"]}",
+ "expect": {
+  "escalate": false
+ },
+ "synthetic": true
+}

@@ -1,0 +1,36 @@
+# factory.toml: operator settings. Nothing here can be changed by an agent or a chat message (SAFETY.md rule 6).
+state_dir = ".factory-state"
+triggerers = ["you@example.com"]       # Google Chat emails allowed to start work; empty means nobody
+max_rework_rounds = 3                  # at most 5
+twin_rounds = 2                        # how long a twin may discuss before it must propose
+spec_min_paths = 4                     # a feature touching this many paths gets a spec a person approves first
+reviewer_agent = "codex"               # a different model family reviews ("claude" or "codex")
+reviewer_model = "gpt-5"
+test_command = ["pytest", "-q"]        # a bug fix must add tests that are red without it
+
+[repos.api]                            # the repos the factory knows; a request names one, or it asks
+path = "../api"
+description = "the users and billing API (Python)"
+[repos.web]
+path = "../web"
+base_branch = "main"
+description = "the customer web app (TypeScript)"
+test_command = ["npm", "test"]
+
+[gchat]
+audience = "123456789012"              # the Google Cloud project number of the Chat app: requests are verified against it
+port = 8080
+ops_space = "AAAA"                     # where scheduled and incident tasks post
+[gchat.webhooks]                       # space id -> the environment variable that holds that space's incoming-webhook URL
+AAAA = "FACTORY_WEBHOOK_AAAA"
+
+[[schedule]]                           # recurring work goes through the same gate; a person merges
+name = "retro"                         # the weekly retro: proposes conventions from what repeated in reviews
+every_hours = 168
+request = "Run the weekly retro: propose .factory/conventions.md changes for patterns that appeared at least twice."
+repo = "api"
+[[schedule]]
+name = "dead-code"
+every_hours = 168
+request = "Remove one helper that nothing uses, after proving nothing does."
+repo = "api"

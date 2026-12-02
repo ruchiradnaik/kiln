@@ -59,6 +59,11 @@ class Task:
     created: float = 0.0
     pr_opened: float = 0.0
     updated: float = 0.0
+    repo: str = ""  # the registered repo this task works on (repos.py)
+    request: str = ""  # the full request text, so an answer in chat can resume the task
+    awaiting: str = ""  # set on an escalation that a person's chat answer can resolve (questions, a spec to approve)
+    head: str = ""  # the commit the factory pushed; a different head on the PR means a person pushed
+    ci: str = ""  # last CI result reported: passed | failed
 
 
 class TaskStore:
@@ -91,6 +96,8 @@ class TaskStore:
             id=uuid.uuid4().hex[:10],
             trigger={"source": trigger.source, "key": trigger.key, "actor": trigger.actor.id, "thread": trigger.thread},
             title=title[:200],
+            request=trigger.text[:8000],
+            repo=trigger.repo,
             created=self._clock(),
         )
         self.save(t)
@@ -109,6 +116,6 @@ class TaskStore:
         self.audit.append("task.state", t.id, actor, frm=old.value, to=new.value, **data)
         return t
 
-    def escalate(self, t: Task, reasons: list[str], actor: Actor) -> Task:
-        t.escalation = list(reasons)
+    def escalate(self, t: Task, reasons: list[str], actor: Actor, awaiting: str = "") -> Task:
+        t.escalation, t.awaiting = list(reasons), awaiting
         return self.transition(t, State.ESCALATED, actor, reasons=reasons)

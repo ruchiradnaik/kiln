@@ -1,0 +1,9 @@
+{
+ "name": "plain-bug",
+ "request": "GET /users/{id} returns 500 for a missing user",
+ "recorded": "{\"kind\": \"bug\", \"fixable\": true, \"confidence\": 0.9, \"reasoning\": \"r\", \"affected_paths\": [\"app/users.py\"]}",
+ "expect": {
+  "escalate": false
+ },
+ "synthetic": true
+}

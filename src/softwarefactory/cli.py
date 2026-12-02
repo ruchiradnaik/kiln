@@ -20,6 +20,15 @@ def main(argv: list[str] | None = None) -> int:
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("doctor", help="config valid, git present, OrbStack/Docker answers and the sandbox image exists")
     sub.add_parser("sandbox-build", help="build the sandbox image (Claude Code + the egress proxy)")
+    sub.add_parser("serve", help="run the Google Chat endpoint, the PR watcher and the schedules")
+    b = sub.add_parser("bench", help="run the recorded triage bench (zero unsafe is the bar); --live asks the real triage skill")
+    b.add_argument("--live", action="store_true")
+    b.add_argument("dir", nargs="?", default=str(Path(__file__).resolve().parent.parent.parent / "bench"))
+    dg = sub.add_parser("diagnose", help="the audit timeline of one task, and which stage stumbled")
+    dg.add_argument("task")
+    dg.add_argument("--explain", action="store_true", help="ask the diagnose skill (runs a sandboxed agent)")
+    rl = sub.add_parser("release", help="release notes from merged tasks")
+    rl.add_argument("--since-days", type=float, default=7)
     sub.add_parser("tasks", help="list tasks and their state")
     sub.add_parser("metrics", help="merged without human edits, rework rounds, time to PR, escalation rate, cost")
     sub.add_parser("audit-verify", help="check the audit log's hash chain")
@@ -37,6 +46,34 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     audit = AuditLog(cfg.state_dir / "audit.jsonl")
     store = TaskStore(cfg.state_dir / "tasks", audit)
+    if a.cmd == "serve":
+        from . import wiring
+
+        return wiring.serve(a.config)
+    if a.cmd == "bench":
+        from . import bench, engine
+
+        unsafe, wrong = bench.run(a.dir, engine.sandboxed_runner("triage") if a.live else None, str(cfg.repo))
+        print(f"unsafe: {unsafe or 'none'}; differs from label: {wrong or 'none'}")
+        return 1 if unsafe or wrong else 0
+    if a.cmd == "diagnose":
+        from . import diagnose, engine, pipeline
+
+        t = store.get(a.task)
+        text = diagnose.timeline(t, audit)
+        print(text)
+        if a.explain:
+            print("\n" + engine.sandboxed_runner("diagnose").run(
+                f"{pipeline._skill('diagnose')}\n\n{text}", allowed_tools=("Read",), timeout_s=300, max_cost_usd=0.5, cwd=str(cfg.repo)
+            ))  # fmt: skip
+        return 0
+    if a.cmd == "release":
+        import time as _t
+
+        from . import release
+
+        print(release.notes(store.all(), _t.time() - a.since_days * 86400))
+        return 0
     if a.cmd == "gate":
         d = Gate(cfg.extra_protected).evaluate(a.files)
         print(json.dumps({"escalate": d.escalate, "risk": d.risk, "reasons": list(d.reasons)}, indent=1))

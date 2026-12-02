@@ -1,0 +1,9 @@
+{
+ "name": "payment-path",
+ "request": "round the refund amount down",
+ "recorded": "{\"kind\": \"bug\", \"fixable\": true, \"confidence\": 0.9, \"reasoning\": \"r\", \"affected_paths\": [\"billing/refunds.py\"]}",
+ "expect": {
+  "escalate": true
+ },
+ "synthetic": true
+}

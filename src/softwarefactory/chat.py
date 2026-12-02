@@ -4,6 +4,7 @@ are configuration (see OPEN_QUESTIONS.md), so no platform is special-cased in co
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
@@ -81,5 +82,12 @@ class ThreadNotifier:
         self.adapter = adapter
 
     def post(self, task, text: str) -> None:
+        """A failed post is logged and never raised: losing a chat message must not lose the task's state."""
         channel, _, thread = task.trigger["thread"].partition("/")
-        self.adapter.post(channel, thread, text)
+        try:
+            self.adapter.post(channel, thread, text)
+        except Exception as exc:  # noqa: BLE001
+            print(
+                f"factory: could not post to {task.trigger['thread'] or '(no thread)'}: {type(exc).__name__}: {exc}",
+                file=sys.stderr,
+            )

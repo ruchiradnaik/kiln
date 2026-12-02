@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Protocol
 
 from . import checks, merge_brief, review, triage
-from .actors import FACTORY, Actor, require_human
+from .actors import FACTORY, Actor, from_login, require_human
 from .agents import AgentRunner
 from .audit import AuditLog
 from .claims import ClaimConflict, ClaimTable
@@ -57,15 +57,26 @@ def _skill(name: str) -> str:
     return (SKILLS / name / "SKILL.md").read_text()
 
 
-def stage_skills(role: str, kind: str = "") -> str:
-    """The skills one stage runs under. Every build session also gets `verify`; a bug gets `debug` (root cause before any fix)."""
+def stage_skills(role: str, kind: str = "", source: str = "", key: str = "") -> str:
+    """The skills one stage runs under. Every build session also gets `verify`; a bug gets `debug` (root cause before any fix); an
+    incident from the log watcher also gets `incident` (a fix a person reviews, never a hotfix)."""
     names = {"implement": ["implement", "verify"], "rework": ["rework", "verify"]}.get(role, [role])
     if kind == "bug" and role in ("implement", "rework"):
         names.insert(1, "debug")
+    if source == "incident" and role in ("triage", "implement", "rework"):
+        names.insert(1, "incident")
+    if source == "schedule" and role in (
+        "implement",
+        "rework",
+    ):  # the weekly retro writes conventions; every other schedule is upkeep
+        names.insert(1, "retro" if key.startswith("schedule:retro") else "maintain")
     return "\n\n".join(_skill(n) for n in names)
 
 
 STOP_STATUS = re.compile(r"^STATUS:\s*(NEEDS_CONTEXT|BLOCKED)\b", re.M)
+SPEC_APPROVED = "APPROVED SPEC:"  # added to the request when a person approves a spec in chat
+SUBTASK = "SUBTASK:"  # starts the request of a task split off an approved spec (never split twice)
+MAX_SUBTASKS = 5
 
 
 class _Audited:
@@ -98,8 +109,9 @@ class Pipeline:
     def _call(self, task: Task, role: str, prompt: str, tools: tuple[str, ...], cwd: str, cost: float = 1.0) -> str:
         return self._agent(task, role).run(prompt, allowed_tools=tools, timeout_s=1800, max_cost_usd=cost, cwd=cwd)
 
-    def _escalate(self, task: Task, reasons: list[str]) -> Task:
-        self.d.store.escalate(task, reasons, FACTORY)
+    def _escalate(self, task: Task, reasons: list[str], ask: bool = False) -> Task:
+        """`ask`: a person's answer in the thread can resume this (questions, a spec). Hard stops never set it."""
+        self.d.store.escalate(task, reasons, FACTORY, awaiting="answer" if ask else "")
         self.d.claims.release(task.id)
         self.d.notify.post(task, "Needs a person: " + "; ".join(reasons))
         return task
@@ -118,7 +130,9 @@ class Pipeline:
     def run(self, task: Task, text: str) -> Task:
         d, cfg = self.d, self.d.cfg
         try:
-            verdict = triage.triage(self._agent(task, "triage"), text, str(cfg.repo), skill=_skill("triage"))
+            verdict = triage.triage(
+                self._agent(task, "triage"), text, str(cfg.repo), skill=stage_skills("triage", source=task.trigger["source"])
+            )
         except Exception as exc:  # noqa: BLE001 - an unreadable verdict, a timeout, a crash: all fail closed
             return self._escalate(task, [f"triage failed: {type(exc).__name__}"])
         d.audit.append("triage.verdict", task.id, FACTORY, **verdict.__dict__)
@@ -134,7 +148,14 @@ class Pipeline:
                 task, "clarify", f"{_skill('clarify')}\n\n{triage.wrap_untrusted(text)}", READ_ONLY, str(cfg.repo), 0.5
             )
             if not asked.strip().lower().startswith("none"):
-                return self._escalate(task, ["questions before building", asked.strip()[:1200]])
+                return self._escalate(task, ["questions before building", asked.strip()[:1200]], ask=True)
+            if SPEC_APPROVED not in text and len(verdict.affected_paths) >= cfg.spec_min_paths:  # a project, not a change
+                spec = self._call(
+                    task, "spec", f"{_skill('spec')}\n\n{triage.wrap_untrusted(text)}", READ_ONLY, str(cfg.repo), 0.5
+                )
+                return self._escalate(task, ["spec for approval", spec.strip()[:3000]], ask=True)
+            if SPEC_APPROVED in text and not text.startswith(SUBTASK) and (parts := self._decompose(task, text)):
+                return self._run_subtasks(task, text, parts)
 
         plan = self._call(task, "plan", f"{_skill('plan')}\n\n{triage.wrap_untrusted(text)}", READ_ONLY, str(cfg.repo), 0.5)
         d.store.transition(task, State.PLANNED, FACTORY)
@@ -147,6 +168,53 @@ class Pipeline:
             return task  # stays planned; retried by `run_claimed` when the other task ends
         return self.build(task, text, plan, verdict.kind, pre)
 
+    # ---- decompose: an approved spec becomes independent tasks, each with its own worktree, claim and PR
+    def _decompose(self, task: Task, text: str) -> list[dict] | None:
+        """Independent subtasks, or None (build it as one task). Independence is checked here, not trusted: any shared path means no split."""
+        out = self._call(
+            task, "decompose", f"{_skill('decompose')}\n\n{triage.wrap_untrusted(text)}", READ_ONLY, str(self.d.cfg.repo), 0.5
+        )
+        m = re.search(r"\{.*\}", out, re.S)
+        try:
+            parts = json.loads(m.group(0))["tasks"] if m else []
+            ok = isinstance(parts, list) and 2 <= len(parts) <= MAX_SUBTASKS
+            ok = ok and all(
+                isinstance(x, dict) and str(x.get("request", "")).strip() and isinstance(x.get("paths"), list) for x in parts
+            )
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return None
+        if not ok:
+            return None
+        seen: set[str] = set()
+        for x in parts:
+            paths = {str(q) for q in x["paths"]}
+            if not paths or paths & seen:
+                return None
+            seen |= paths
+        return parts
+
+    def _run_subtasks(self, task: Task, text: str, parts: list[dict]) -> Task:
+        d = self.d
+        spec = text.split(SPEC_APPROVED, 1)[1].strip()
+        d.store.transition(task, State.CLOSED, FACTORY, split=len(parts))
+        d.notify.post(
+            task,
+            f"Split into {len(parts)} independent tasks: " + "; ".join(str(x.get("title", x["request"]))[:80] for x in parts),
+        )
+        for i, x in enumerate(parts, 1):
+            req = f"{SUBTASK} {str(x['request']).strip()}\n\n{SPEC_APPROVED}\n{spec}"
+            self.start(
+                Trigger(
+                    "chat",
+                    f"{task.trigger['key']}#{i}",
+                    req,
+                    from_login(task.trigger["actor"]),
+                    task.trigger["thread"],
+                    task.repo,
+                )
+            )
+        return task
+
     # ---- implement / check / review / rework
     def build(self, task: Task, text: str, plan: str, kind: str, pre) -> Task:
         d, cfg = self.d, self.d.cfg
@@ -156,12 +224,14 @@ class Pipeline:
         feedback, last_review, owed = "", None, []
         while True:
             role = "rework" if feedback else "implement"
-            prompt = f"{stage_skills(role, kind)}\n\n## Task\n{triage.wrap_untrusted(text)}\n\n## Plan\n{plan}\n\n## Feedback to answer\n{feedback or '(none)'}"
+            prompt = f"{stage_skills(role, kind, task.trigger['source'], task.trigger['key'])}\n\n## Task\n{triage.wrap_untrusted(text)}\n\n## Plan\n{plan}\n\n## Feedback to answer\n{feedback or '(none)'}"
             out = self._call(task, role, prompt, EDIT, task.worktree, 3.0)
             if role == "implement" and (
                 stop := STOP_STATUS.search(out)
             ):  # the session stopped instead of guessing: a person answers
-                return self._escalate(task, [f"the implementer reported {stop.group(1)}", out.strip()[-600:]])
+                return self._escalate(
+                    task, [f"the implementer reported {stop.group(1)}", out.strip()[-600:]], ask=stop.group(1) == "NEEDS_CONTEXT"
+                )
             answers = self._answers(out) if role == "rework" else []
             if owed and answers and all(isinstance(a, dict) and a.get("action") == "disputed" for a in answers):
                 reasons = [str(a.get("reason", ""))[:200] for a in answers]
@@ -224,7 +294,10 @@ class Pipeline:
         d = self.d
         summary = f"Blind review: {rev.verdict}, {len(rev.findings)} finding(s), none blocking."
         body = merge_brief.render(task.title, decision, diff, summary, task.rework_rounds, "(url below)")
-        task.pr_url = d.publisher.open_draft_pr(task, task.title, body)
+        try:
+            task.pr_url = d.publisher.open_draft_pr(task, task.title, body)
+        except Exception as exc:  # noqa: BLE001 - no PR means nothing for a person to review: say so
+            return self._escalate(task, [f"could not open the draft PR: {type(exc).__name__}: {str(exc)[:200]}"])
         task.pr_opened = d.store._clock()
         d.store.save(task)
         d.audit.append("pr.opened", task.id, FACTORY, url=task.pr_url, draft=True)

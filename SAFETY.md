@@ -13,7 +13,7 @@ instruction the model usually follows, not an enforcement, so none of these rest
 | 6 | Scope limits and escalation rules are set by the factory, never by the agent; triage cannot override them. | `config.py` (operator file only), `gate.combine` (escalation is sticky; config only adds rules) | `test_extra_rules_add_and_nothing_removes_the_built_ins`, `test_escalation_is_sticky_*` |
 | 7 | Checks are never loosened to get a change through. | `checks.py` built-ins cannot be disabled; test-tampering check flags deleted, loosened, skipped or edited tests | `test_tampering_*`, `test_red_to_green` |
 | 8 | The rework loop is capped at N rounds, then a person. | `config.HARD_MAX_ROUNDS` (5) and `Pipeline.build` | `test_the_rework_cap_hands_the_task_to_a_person`, `test_rule7_the_rework_cap_has_a_hard_maximum` |
-| 9 | No `[bot]` account and no twin can approve or trigger human-only steps. | `actors.require_human`, `triggers.may_trigger`, `twins.TwinProfile.perform` (a twin can only discuss and propose) | `test_a_bot_login_is_never_a_human`, `test_only_listed_humans_can_trigger_from_chat`, `test_rule9_*` |
+| 9 | No `[bot]` account and no twin can approve or trigger human-only steps. | `actors.require_human`, `triggers.may_trigger`, `twins.TwinProfile.perform` (a twin can discuss, propose and build; never approve, merge, commit or push) | `test_a_bot_login_is_never_a_human`, `test_only_listed_humans_can_trigger_from_chat`, `test_rule9_*`, `test_a_twin_can_build_but_never_approve_merge_or_commit` |
 | 10 | Code never leaves the team's infrastructure; only metadata may go to a hosted service. | everything runs locally; the audit log is a local file and redacts tokens; nothing in the package posts code anywhere but the team's own git remote and chat thread | `test_the_audit_log_is_tamper_evident_and_redacts_tokens` |
 
 ## Also true, by construction
@@ -23,4 +23,9 @@ instruction the model usually follows, not an enforcement, so none of these rest
 - **Fail closed.** An unreadable triage or review answer, a crashed agent, an unanswered finding, an unavailable claim: each ends as an
   escalation or a wait with reasons, never as a pass.
 - **Every action is audited**: who triggered it, the role, the session, the cost. The log is hash-chained (`factory audit-verify`).
-- **Twins advise, labelled.** Every twin message reads `[twin of <developer>]`; a twin exists only with its developer's consent.
+- **Twins talk first, then build what their person agreed to, labelled.** Every twin message reads `[twin of <developer>]`; a twin exists only
+  with its developer's own `@factory twin on` (and `off` deletes it). A twin starts a task only after that person replies `go` to its proposal,
+  and the task passes the same gate, checks and review as any other. Infra, design and contract decisions stay with humans.
+- **A chat answer cannot lift a hard stop.** An answer to a question starts a new task from the original request plus the answer; triage and the
+  gate run again from scratch, and escalations from the gate are not resumable by chat at all.
+- **Requests to the Google Chat endpoint are verified** (RS256 signature, issuer, audience, expiry) before anything is read.

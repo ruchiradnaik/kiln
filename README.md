@@ -1,6 +1,6 @@
 # Software factory
 
-A software factory that lives in the team's chat. Humans decide what to build in Slack, Teams or Google Chat; agents plan, build, test
+A software factory that lives in the team's chat. Humans decide what to build in Google Chat (Slack and Teams plug in behind the same adapter); agents plan, build, test
 and review it; **a human merging the PR is the only way code reaches `main`.** Self-hosted, on the team's own Claude subscription,
 sandboxed in Docker (OrbStack on macOS). The plan: *Software Factory: Plan* (Nov 2026). The rules: [SAFETY.md](SAFETY.md). What is
 undecided: [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md).
@@ -18,9 +18,14 @@ chat  @factory build X ─▶ triage skill ─▶ hard gate (code) ─▶ plan �
 | Module | Plan component |
 |---|---|
 | `triggers.py`, `chat.py` | Chat adapters, the explicit trigger (`@factory build X`, or a reaction on a proposal); the log watcher is `incident_trigger` |
-| `pipeline.py` | Orchestrator: runs the stages, audits each one |
+| `pipeline.py` | Orchestrator: runs the stages (clarify, spec, decompose, plan, build, review), audits each one |
+| `service.py`, `repos.py` | The conversation: build requests, which repo, the twin's discussion and the person's `go`, answers that resume a task |
+| `gchat.py` | Google Chat: verified inbound endpoint, thread-true posts through webhooks, thread log |
+| `github.py` | The draft-PR publisher (`gh`) and the watcher: CI, human pushes, merge and close |
+| `schedule.py`, `release.py`, `diagnose.py`, `bench.py` | Scheduled upkeep and the weekly retro, release notes, the audit timeline of a task, the triage bench |
+| `wiring.py` | The production assembly (`factory serve`): sandbox, GitHub, Google Chat, schedules |
 | `tasks.py`, `claims.py`, `worktrees.py` | Task state machine, file-level claims, one git worktree per task |
-| `skills/*/SKILL.md` | Skills per stage: triage, clarify, plan, implement (+ debug, verify), review, rework, retro, and the `using-factory` index. See [SKILLS.md](SKILLS.md) |
+| `skills/*/SKILL.md` | Skills per stage: triage, clarify, spec, decompose, plan, implement (+ debug, verify, incident, maintain), review, rework, twin, retro, diagnose, and the `using-factory` index. See [SKILLS.md](SKILLS.md) |
 | `triage.py`, `gate.py` | Triage verdict (with the prompt-injection and out-of-scope question) and the deterministic hard escalation rules |
 | `checks.py` | Checks stage: test tampering, scope limits, secret/pattern/dependency scans, red-to-green, the repo's own commands |
 | `review.py` | Blind reviewer (diff + evidence + conventions only) and the rework protocol |
@@ -38,8 +43,12 @@ orb start && .venv/bin/factory sandbox-build      # once: the sandbox image (Cla
 .venv/bin/factory -c factory.toml doctor
 ```
 
-`factory.toml` (all keys optional but `repo`): `repo`, `state_dir`, `base_branch`, `max_rework_rounds` (≤ 5), `triggerers`,
-`extra_protected`, `external_checks`, `test_command`, `[scope] max_files / max_added_lines`. `auto_merge = true` is rejected.
+`factory.toml`: see [factory.example.toml](factory.example.toml). `repo` or `[repos.<name>]`, `triggerers`, `max_rework_rounds` (≤ 5), `twin_rounds`,
+`spec_min_paths`, `reviewer_agent` / `reviewer_model`, `extra_protected`, `external_checks`, `test_command`, `[scope]`, `[gchat]`,
+`[[schedule]]`. `auto_merge = true` is rejected.
+
+Running it: `factory -c factory.toml serve` listens on `127.0.0.1:<port>/chat` for Google Chat (expose it over HTTPS), polls open PRs every
+minute and starts due schedules. Other commands: `bench`, `diagnose <task>`, `release`, `tasks`, `metrics`, `audit-verify`, `doctor`.
 
 ## Status against the roadmap
 
@@ -48,8 +57,8 @@ Each phase's **exit gate is a live run on a real repo; none has been run.** What
 | Phase | Built | Not yet |
 |---|---|---|
 | 0 Salvage the engine, shelve the package | OrbStack (Docker) is the only engine and lives in `sandbox/`; Jev and the `selfheal` package are gone (tag `selfheal-final`); safety rules written; triage test bench (`TriageBench`) | A triage bench from real incidents (Q13); the live sandbox smoke (needs OrbStack running and a Claude credential) |
-| 1 Core loop on GitHub | Whole loop on a local repo with the stages above (`test_pipeline.py`) | GitHub issue intake, the draft-PR `Publisher`, CI/merge events, the real `SandboxRunner` wired in a run (Q20) |
-| 2 Chat front door | Trigger parsing, MCP adapter, thread notifier, state machine in the thread, incident trigger | A real platform connection and a long-running service |
-| 3 Knowledge + twins | CODEOWNERS parsing, consent-gated twin selection, labelled capped debate, folder conventions | Code index, past PRs and chat decisions (Q4), twin prompts |
-| 4 Multiplayer + more platforms | Adapter interface the others plug into | Live view, steering, Teams and Google Chat servers (Q7, Q12) |
+| 1 Core loop on GitHub | The whole loop, the `gh` draft-PR publisher, and the watcher (CI, human pushes, merge and close) | GitHub issue intake; a live run on a real repo; a person's "changes requested" feeding rework |
+| 2 Chat front door | Google Chat endpoint (verified requests, thread-true posts), commands, repo routing, answers that resume a task, `factory serve` | A live Chat app; Slack and Teams servers |
+| 3 Knowledge + twins | Opt-in twins that discuss then build after a `go`; CODEOWNERS and git-history profiles; folder conventions; the weekly `retro` | Code index, past PRs and chat decisions (Q4); chat/GitHub identity map (Q21) |
+| 4 Multiplayer + more platforms | Adapter interface the others plug into | **Next stage:** live view, steering, Teams and Slack servers (Q7) |
 | 5 Hardening + pilot | Audit chain, secret refusal, metrics | Operator auth, rate limits, threat model, install, a pilot team |

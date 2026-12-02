@@ -4,7 +4,7 @@ the rework cap are read by code, and no skill or model output can change them (S
 from __future__ import annotations
 
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 HARD_MAX_ROUNDS = 5  # whatever the file says, a task never reworks more than this before a human steps in
@@ -18,6 +18,27 @@ class ConfigError(ValueError):
 class Scope:
     max_files: int = 15
     max_added_lines: int = 400
+
+
+@dataclass(frozen=True)
+class RepoCfg:
+    """One repository the factory may work on. `description` is what routing and the twins use to pick it."""
+
+    path: Path
+    base_branch: str = "main"
+    description: str = ""
+    test_command: tuple[str, ...] = ()
+    external_checks: tuple[tuple[str, ...], ...] = ()
+
+
+@dataclass(frozen=True)
+class Schedule:
+    """A recurring task (maintenance, the weekly retro): an ordinary trigger from the factory, through the same gate."""
+
+    name: str
+    every_hours: float
+    request: str
+    repo: str = ""
 
 
 @dataclass(frozen=True)
@@ -35,8 +56,27 @@ class Config:
     test_command: tuple[
         str, ...
     ] = ()  # e.g. ("pytest", "-q"): when set, a bug fix must add tests that are red without it and green with it
-    reviewer_model: str | None = None  # open question: different model for the reviewer?
-    chat_platform: str = "slack"
+    reviewer_agent: str = "claude"  # "codex" reviews with a different model family than the implementer (OPEN_QUESTIONS Q5)
+    reviewer_model: str | None = None
+    chat_platform: str = "gchat"
+    repos: dict[str, RepoCfg] = field(default_factory=dict)  # name -> repo; empty means just `repo`, named "default"
+    spec_min_paths: int = 4  # a feature touching this many paths gets a one-page spec a person approves before planning
+    schedules: tuple[Schedule, ...] = ()
+    gchat: dict = field(
+        default_factory=dict
+    )  # audience, issuer, jwks_url, email, port, webhooks = {space id: env var holding the URL}
+
+    def registry(self) -> dict[str, RepoCfg]:
+        return self.repos or {"default": RepoCfg(self.repo, self.base_branch, "", self.test_command, self.external_checks)}
+
+    def for_repo(self, name: str) -> Config:
+        """This config pointed at one registered repo: its path, base branch and own commands. Safety settings are shared."""
+        if not name:
+            return self
+        r = self.registry()[name]
+        return replace(
+            self, repo=r.path, base_branch=r.base_branch, test_command=r.test_command, external_checks=r.external_checks
+        )
 
 
 def load(path: str | Path) -> Config:
@@ -47,14 +87,27 @@ def load(path: str | Path) -> Config:
         raise ConfigError(f"{p}: {exc}") from None
     if raw.get("auto_merge"):
         raise ConfigError("auto_merge is never allowed: a human merges every PR")
-    if "repo" not in raw:
-        raise ConfigError(f"{p}: `repo` (path of the repository) is required")
+    if "repo" not in raw and not raw.get("repos"):
+        raise ConfigError(f"{p}: `repo` (path of the repository) or a [repos.<name>] table is required")
     rounds = int(raw.get("max_rework_rounds", 3))
     if not 0 <= rounds <= HARD_MAX_ROUNDS:
         raise ConfigError(f"max_rework_rounds must be 0..{HARD_MAX_ROUNDS}")
     base = p.parent
+    repos = {
+        n: RepoCfg(
+            (base / r["path"]).resolve(),
+            r.get("base_branch", "main"),
+            r.get("description", ""),
+            tuple(r.get("test_command", ())),
+            tuple(tuple(c) for c in r.get("external_checks", ())),
+        )
+        for n, r in raw.get("repos", {}).items()
+    }
+    agent = raw.get("reviewer_agent", "claude")
+    if agent not in ("claude", "codex"):
+        raise ConfigError("reviewer_agent must be claude or codex")
     return Config(
-        repo=(base / raw["repo"]).resolve(),
+        repo=(base / raw["repo"]).resolve() if "repo" in raw else next(iter(repos.values())).path,
         state_dir=(base / raw.get("state_dir", ".factory-state")).resolve(),
         base_branch=raw.get("base_branch", "main"),
         max_rework_rounds=rounds,
@@ -65,6 +118,11 @@ def load(path: str | Path) -> Config:
         extra_protected=tuple(raw.get("extra_protected", ())),
         external_checks=tuple(tuple(c) for c in raw.get("external_checks", ())),
         test_command=tuple(raw.get("test_command", ())),
+        reviewer_agent=agent,
         reviewer_model=raw.get("reviewer_model"),
-        chat_platform=raw.get("chat_platform", "slack"),
+        chat_platform=raw.get("chat_platform", "gchat"),
+        repos=repos,
+        spec_min_paths=int(raw.get("spec_min_paths", 4)),
+        schedules=tuple(Schedule(**x) for x in raw.get("schedule", ())),
+        gchat=raw.get("gchat", {}),
     )
