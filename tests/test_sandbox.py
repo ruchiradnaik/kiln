@@ -256,3 +256,16 @@ def test_a_codex_subscription_login_works_with_a_throwaway_copy_and_its_own_host
         runner.reviewer_auth("codex", {"OPENAI_API_KEY": "x", "CODEX_HOME": str(home)}) == "OPENAI_API_KEY"
     )  # a key wins over a login
     assert runner.reviewer_auth("codex", {"CODEX_HOME": str(tmp_path / "none")}) == ""
+
+
+def test_a_failed_agent_says_why_in_one_line():
+    bad = subprocess.CompletedProcess(
+        [], 1, "", "noise\nERROR: Your access token could not be refreshed. Please log out and sign in again.\n"
+    )
+    with pytest.raises(SandboxError, match="status 1: ERROR: Your access token could not be refreshed"):
+        runner.parse_codex_result(bad)
+    with pytest.raises(SandboxError, match="status 1: ERROR"):
+        runner.parse_result(bad)
+    assert str(pytest.raises(SandboxError, runner.parse_result, subprocess.CompletedProcess([], 2, "", "")).value).endswith(
+        "status 2"
+    )

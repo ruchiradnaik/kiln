@@ -134,7 +134,7 @@ class Pipeline:
                 self._agent(task, "triage"), text, str(cfg.repo), skill=stage_skills("triage", source=task.trigger["source"])
             )
         except Exception as exc:  # noqa: BLE001 - an unreadable verdict, a timeout, a crash: all fail closed
-            return self._escalate(task, [f"triage failed: {type(exc).__name__}"])
+            return self._escalate(task, [f"triage failed: {type(exc).__name__}: {str(exc)[:200]}"])
         d.audit.append("triage.verdict", task.id, FACTORY, **verdict.__dict__)
         pre = self.gate.evaluate(list(verdict.affected_paths), "", verdict.kind)
         reasons = triage.reasons_to_escalate(verdict, cfg.triage_min_confidence) + list(pre.reasons)

@@ -201,10 +201,16 @@ def codex_command(prompt: str, allowed_tools, max_cost_usd: float, model: str | 
     ]
 
 
+def _why(proc) -> str:
+    """The last line the agent printed to stderr, so "exited with status 1" says why (a stale login, a refused host)."""
+    lines = [ln.strip() for ln in (proc.stderr or "").splitlines() if ln.strip()]
+    return f": {lines[-1][:200]}" if lines else ""
+
+
 def parse_codex_result(proc) -> str:
     """`codex exec` writes progress to stderr and only the final message to stdout."""
     if proc.returncode != 0:
-        raise SandboxError(f"Codex exited with status {proc.returncode}")
+        raise SandboxError(f"Codex exited with status {proc.returncode}{_why(proc)}")
     if not (proc.stdout or "").strip():
         raise SandboxError("Codex returned no answer")
     return proc.stdout.strip()
@@ -212,7 +218,7 @@ def parse_codex_result(proc) -> str:
 
 def parse_result(proc) -> str:
     if proc.returncode != 0:
-        raise SandboxError(f"Claude Code exited with status {proc.returncode}")
+        raise SandboxError(f"Claude Code exited with status {proc.returncode}{_why(proc)}")
     try:
         return json.loads(proc.stdout)["result"]
     except (json.JSONDecodeError, KeyError, TypeError):
