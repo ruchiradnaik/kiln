@@ -1,5 +1,7 @@
 # Install
 
+**Sign-in is by subscription only: the factory never uses an API key.** One Claude token and one Codex login belong to whoever runs `factory serve`, and everyone in `triggerers` shares them (their own accounts are never touched). Check your plan's terms allow a shared service before you rely on this.
+
 The factory is a Python package you run yourself, for one developer or a whole team. It keeps your code on your machines: agents run in a
 local Docker sandbox, and the only services it talks to are your git host, Google Chat, and the model APIs.
 
@@ -13,8 +15,8 @@ where a step is a guess it says so. If one fails, `factory doctor` and `blocked.
 | Python 3.13+ and git | `python3 --version`, `git --version` |
 | GitHub access for pushing and opening PRs | `gh auth login`, then `gh auth status` |
 | OrbStack (macOS) or Docker | `orb start` / `docker info` |
-| Claude credential, for the builder | `ANTHROPIC_API_KEY`, or `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token` |
-| A second model for the reviewer (recommended) | Codex: run `codex login` (ChatGPT/Codex subscription) **or** set `OPENAI_API_KEY`. No Codex? Use `reviewer_agent = "claude"` |
+| Claude sign-in, for the builder | a Claude subscription: run `claude setup-token` and set `CLAUDE_CODE_OAUTH_TOKEN` |
+| A second model for the reviewer (recommended) | Codex: run `codex login` (ChatGPT/Codex subscription). No Codex? Use `reviewer_agent = "claude"` |
 | Google Chat (Google Workspace) | a space for the factory, and rights to create a Chat app in a Google Cloud project |
 
 ## 2. Install and configure
@@ -64,7 +66,7 @@ Keep `serve` running with your service manager. A minimal systemd unit:
 ```ini
 [Service]
 WorkingDirectory=/srv/factory
-EnvironmentFile=/srv/factory/.env          # ANTHROPIC_API_KEY, FACTORY_WEBHOOK_*, OPENAI_API_KEY
+EnvironmentFile=/srv/factory/.env          # CLAUDE_CODE_OAUTH_TOKEN, FACTORY_WEBHOOK_*
 ExecStart=/usr/local/bin/factory -c factory.toml serve
 Restart=on-failure
 ```
@@ -83,7 +85,7 @@ On macOS use a launchd agent with the same command and environment.
 
 | Symptom | Look at |
 |---|---|
-| `doctor` says no credential | the variable name it prints; for Codex, `codex login` |
+| `doctor` says no sign-in | Claude: `claude setup-token`, then set `CLAUDE_CODE_OAUTH_TOKEN`. Codex: `codex login` (a login that is months old needs doing again) |
 | A task escalates with "triage failed" or the agent errors | `factory diagnose <task>`; the sandbox log `~/.softwarefactory/sandbox/blocked.log` lists any host the proxy refused (a missing API host is the usual cause) |
 | Chat messages never arrive | the app's endpoint URL, then `serve` stderr; a 401 means the audience or the app's signing does not match |
 | Nothing posts back | the webhook env var for that space, and that the app is in the space |

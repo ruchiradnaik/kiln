@@ -49,7 +49,7 @@ def test_a_solo_install_writes_a_config_the_loader_accepts(tmp_path):
     )
     assert cfg.registry()["api"].description == "the users API" and cfg.registry()["api"].test_command == ("pytest", "-q")
     assert cfg.gchat["webhooks"] == {"AAAA": "FACTORY_WEBHOOK_AAAA"} and cfg.schedules == ()
-    assert "export FACTORY_WEBHOOK_AAAA" in said and "no Codex login or key found" in said and "codex login" in said
+    assert "export FACTORY_WEBHOOK_AAAA" in said and "no Codex login found" in said and "codex login" in said
     assert "http" not in out.read_text()  # the webhook URL never goes in the file
 
 

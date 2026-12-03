@@ -62,7 +62,7 @@ def checks(env=None, which=shutil.which, execute=subprocess.run) -> list[tuple[b
         (bool(which("git")), "git"),
         (bool(gh), "gh, logged in (gh auth login)" if not gh else "gh is logged in"),
         (engine_ok, f"sandbox: {engine}"),
-        (bool(claude), f"Claude credential: {claude or 'none (set ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN)'}"),
+        (bool(claude), f"Claude credential: {claude or 'none (run `claude setup-token`, then set CLAUDE_CODE_OAUTH_TOKEN)'}"),
     ]
 
 
@@ -108,11 +108,11 @@ def run(ask: Callable[[str], str] = input, say: Callable[[str], None] = print, o
 
     codex = runner.reviewer_auth("codex", env)
     say(
-        f"Reviewer: Codex reviews with a different model than the one that builds ({'found ' + codex if codex else 'no Codex login or key found yet'})."
+        f"Reviewer: Codex reviews with a different model than the one that builds ({'found ' + codex if codex else 'no Codex login found yet'})."
     )
     reviewer = "codex" if yes("Use Codex as the reviewer", True) else "claude"
     if reviewer == "codex" and not codex:
-        say("  Before the first run: `codex login` (a ChatGPT/Codex subscription) or set OPENAI_API_KEY.")
+        say("  Before the first run: `codex login` (a ChatGPT/Codex subscription).")
 
     audience, port = q("Google Cloud project number of the Chat app"), int(q("Port to listen on", "8080"))
     space = q("Google Chat space id for scheduled and incident posts (blank to skip)")

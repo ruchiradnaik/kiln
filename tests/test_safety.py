@@ -52,7 +52,7 @@ def test_rule7_the_rework_cap_has_a_hard_maximum(tmp_path):
 
 def test_rule5_credential_looking_variables_never_reach_the_sandbox():
     assert assert_no_secrets({"PATH": "/bin", "LANG": "C"})
-    for name in ("GITHUB_TOKEN", "ANTHROPIC_API_KEY", "AWS_SECRET_ACCESS_KEY", "DB_PASSWORD"):
+    for name in ("GITHUB_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "AWS_SECRET_ACCESS_KEY", "DB_PASSWORD"):
         with pytest.raises(AgentError):
             assert_no_secrets({name: "x"})
 

@@ -10,7 +10,7 @@ import pytest
 from softwarefactory.sandbox import containers, egress_proxy, runner
 from softwarefactory.sandbox.runner import SandboxError, SandboxRunner
 
-KEY = {"ANTHROPIC_API_KEY": "sk-secret-value"}
+KEY = {"CLAUDE_CODE_OAUTH_TOKEN": "sk-secret-value"}
 
 
 class FakeEngine:
@@ -67,8 +67,10 @@ def test_nothing_from_the_host_is_mounted_or_inherited_and_the_key_is_passed_by_
     argv = claude_run(fake)
     everything = " ".join(" ".join(a) for a, _ in fake.calls)
     assert "ghp_hosttoken" not in everything and "sk-secret-value" not in everything
-    assert "ANTHROPIC_API_KEY" in argv and "--read-only" in argv and "--cap-drop=ALL" in argv
-    assert fake.calls[-1][1]["env"]["ANTHROPIC_API_KEY"] == "sk-secret-value"  # the engine reads it from its own environment
+    assert "CLAUDE_CODE_OAUTH_TOKEN" in argv and "--read-only" in argv and "--cap-drop=ALL" in argv
+    assert (
+        fake.calls[-1][1]["env"]["CLAUDE_CODE_OAUTH_TOKEN"] == "sk-secret-value"
+    )  # the engine reads it from its own environment
 
 
 def test_every_role_runs_on_an_internal_network_through_the_proxy_with_no_bypass(tmp_path, ws):
@@ -89,8 +91,8 @@ def test_proxy_allows_only_the_anthropic_api(tmp_path):
 
 def test_fails_closed_without_a_credential_a_workspace_or_an_engine(tmp_path, ws):
     fake = FakeEngine()
-    with pytest.raises(SandboxError, match="no Claude credential"):
-        go(make("plan", tmp_path, fake, env={"ANTHROPIC_API_KEY": ""}), ws)
+    with pytest.raises(SandboxError, match="no Claude sign-in"):
+        go(make("plan", tmp_path, fake, env={"CLAUDE_CODE_OAUTH_TOKEN": ""}), ws)
     with pytest.raises(SandboxError, match="home directory"):
         go(make("plan", tmp_path, fake), tmp_path.home())
     r = SandboxRunner("plan", execute=fake, env=KEY, which=lambda n: None)
@@ -196,23 +198,22 @@ def test_proxy_refuses_to_start_without_an_allowlist():
     assert egress_proxy.main(["--listen", "127.0.0.1:0"]) == 2
 
 
-def test_codex_reviews_through_its_own_allowlist_and_credential_and_never_writes(tmp_path, ws):
-    fake = FakeEngine(result="the review text\n")
-    env = {"OPENAI_API_KEY": "sk-openai-secret"}
-    r = SandboxRunner("review", agent="codex", model="gpt-5", execute=fake, sleep=lambda s: None, which=lambda n: f"/usr/bin/{n}",
-                      env={**env, "FACTORY_SANDBOX_LOG_DIR": str(tmp_path / "logs")})  # fmt: skip
-    assert go(r, ws) == "the review text"
-    argv = claude_run(fake)
-    assert "codex" in argv and "exec" in argv and ["-m", "gpt-5"] == argv[argv.index("-m") : argv.index("-m") + 2]
-    assert "OPENAI_API_KEY" in argv and "sk-openai-secret" not in " ".join(argv) and mounts(argv)[0].endswith(":/workspace:ro")
-    proxy = " ".join(" ".join(a) for a, _ in fake.calls if "--allow" in a)
-    assert "api.openai.com:443" in proxy and "api.anthropic.com:443" not in proxy  # each agent reaches only its own API
+def test_codex_signs_in_only_with_a_login_never_an_api_key_and_never_writes(tmp_path, ws):
+    with pytest.raises(SandboxError, match="no Codex sign-in"):
+        go(make_codex(tmp_path, {"OPENAI_API_KEY": "sk-ignored", "CODEX_API_KEY": "sk-ignored"}), ws)  # keys are not a way in
     with pytest.raises(SandboxError, match="only allowed for read-only"):
         SandboxRunner("implement", agent="codex")
-    with pytest.raises(SandboxError, match="no Codex credential"):
-        go(make_codex(tmp_path, {}), ws)
+    home = tmp_path / "ch"
+    home.mkdir()
+    (home / "auth.json").write_text("{}")
+    fake = FakeEngine(result="the review text\n")
+    r = make_codex(tmp_path, {"CODEX_HOME": str(home)}, fake)
+    r.model = "gpt-5"
+    assert go(r, ws) == "the review text"
+    argv = claude_run(fake)
+    assert "codex" in argv and "exec" in argv and argv[argv.index("-m") + 1] == "gpt-5" and "OPENAI_API_KEY" not in argv
     with pytest.raises(SandboxError, match="no answer"):
-        go(make_codex(tmp_path, env, FakeEngine(result="  ")), ws)
+        go(make_codex(tmp_path, {"CODEX_HOME": str(home)}, FakeEngine(result="  ")), ws)
 
 
 def make_codex(tmp_path, env, fake=None):
@@ -253,9 +254,10 @@ def test_a_codex_subscription_login_works_with_a_throwaway_copy_and_its_own_host
     assert "chatgpt.com:443" in hosts and "api.anthropic.com" not in hosts
     assert runner.reviewer_auth("codex", {"CODEX_HOME": str(home)}) == "codex login"
     assert (
-        runner.reviewer_auth("codex", {"OPENAI_API_KEY": "x", "CODEX_HOME": str(home)}) == "OPENAI_API_KEY"
-    )  # a key wins over a login
-    assert runner.reviewer_auth("codex", {"CODEX_HOME": str(tmp_path / "none")}) == ""
+        runner.reviewer_auth("codex", {"OPENAI_API_KEY": "x", "CODEX_HOME": str(tmp_path / "none")}) == ""
+    )  # a key is not a sign-in
+    assert runner.reviewer_auth("claude", {"ANTHROPIC_API_KEY": "x"}) == ""  # nor is this one
+    assert runner.reviewer_auth("claude", {"CLAUDE_CODE_OAUTH_TOKEN": "t"}) == "CLAUDE_CODE_OAUTH_TOKEN"
 
 
 def test_a_failed_agent_says_why_in_one_line():

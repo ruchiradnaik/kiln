@@ -15,9 +15,8 @@ Decisions the plan leaves open, plus the ones building the base turned up. Each 
 4. ~~Twin creation and consent~~ **Decided: opt-in.** `@factory twin on` / `off`, by the developer themselves (`twins.TwinStore`); profiles
    are built from CODEOWNERS and git history. Review comments and chat decisions are not ingested yet (the `retro` loop is the way in).
 5. **Reviewer model.** **Decided: a different model, Codex.** `reviewer_agent = "codex"` and `reviewer_model` in `factory.toml`; the sandbox
-   runs `codex exec` against `api.openai.com` only, read-only mount. It authenticates with a Codex subscription login (`codex login`; a throw-away copy of the auth file is mounted for the one review) or an API key, so either plugs in; `reviewer_agent = "claude"` is the fallback. **Unverified against a live Codex**: the flags
-   (`--dangerously-bypass-approvals-and-sandbox`, because the container is the sandbox and Codex's own needs Landlock) and the credential name
-   (`OPENAI_API_KEY`) come from its documentation, not from a run. Codex has no tool allowlist or cost cap; the read-only mount and the timeout bound it.
+   runs `codex exec` against `api.openai.com` only, read-only mount. It signs in with the Codex subscription login only (`codex login`; a throw-away copy of the auth file is mounted for the one review); the builder uses the Claude subscription token only (`claude setup-token`). **No API keys anywhere** (decided 2026-12-03); one token and one login per install, shared by everyone who triggers work. Whether a plan's terms allow a shared service is unchecked. `reviewer_agent = "claude"` is the fallback. **Unverified against a live Codex**: the flags
+   (`--dangerously-bypass-approvals-and-sandbox`, because the container is the sandbox and Codex's own needs Landlock) come from its documentation, not from a run. Codex has no tool allowlist or cost cap; the read-only mount and the timeout bound it.
 6. ~~N, the rework cap.~~ **Confirmed: 3, hard maximum 5.** Needs real tasks to tune.
 7. **Multiplayer in v1.** **Decided: the next stage.** Today the thread shows plan, escalations and the merge brief, and a person's reply
    answers the factory's questions; live view and steering mid-task need a way to deliver a message into a running session.

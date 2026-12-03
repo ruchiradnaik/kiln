@@ -29,13 +29,15 @@ IMAGE = "factory-sandbox:latest"
 ROLES = ("triage", "clarify", "spec", "decompose", "plan", "implement", "review", "rework", "twin", "diagnose")
 WRITABLE = ("implement", "rework")
 PROXY_PORT = 3128
-# One entry per agent CLI the sandbox can run: its credential names (the first one set is used) and the only host it may reach.
+# One entry per agent CLI the sandbox can run: how it signs in and the only hosts it may reach. Subscription sign-in only, never an API key:
+# Claude Code takes the long-lived token from `claude setup-token`; Codex takes the login of `codex login` (a throw-away copy of its auth
+# file is mounted). The Codex hosts are UNVERIFIED beyond auth.openai.com: a missed one shows in blocked.log.
 AGENTS = {
-    "claude": {"credentials": ("ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"), "hosts": ("api.anthropic.com:443",)},
-    "codex": {"credentials": ("OPENAI_API_KEY", "CODEX_API_KEY"), "hosts": ("api.openai.com:443",)},
+    "claude": {"credentials": ("CLAUDE_CODE_OAUTH_TOKEN",), "hosts": ("api.anthropic.com:443",)},
+    "codex": {"credentials": (), "hosts": ("chatgpt.com:443", "auth.openai.com:443", "api.openai.com:443")},
 }
-# A Codex subscription login (`codex login`) talks to ChatGPT's backend instead of the API. UNVERIFIED hosts: a missed one shows in blocked.log.
-CODEX_LOGIN_HOSTS = ("chatgpt.com:443", "auth.openai.com:443", "api.openai.com:443")
+CREDENTIALS = AGENTS["claude"]["credentials"]
+ALLOWED_HOSTS = AGENTS["claude"]["hosts"]
 CODEX_HOME_IN_SANDBOX = "/codex-home"  # start minimal: a missing endpoint shows up in blocked.log
 CREDENTIALS = AGENTS["claude"]["credentials"]
 ALLOWED_HOSTS = AGENTS["claude"]["hosts"]
@@ -63,30 +65,30 @@ def log_dir(env=None) -> Path:
 
 
 def credential(env=None, agent: str = "claude") -> str:
+    """The environment variable that holds the agent's sign-in token (Claude only; Codex signs in with a file, see `codex_login`)."""
     env = os.environ if env is None else env
-    names = AGENTS[agent]["credentials"]
-    for name in names:
+    for name in AGENTS[agent]["credentials"]:
         if env.get(name):
             return name
-    raise SandboxError(
-        f"no {agent.capitalize()} credential: set {' or '.join(names)}" + (", or run `codex login`" if agent == "codex" else "")
-    )
+    raise SandboxError("no Claude sign-in: run `claude setup-token` and set CLAUDE_CODE_OAUTH_TOKEN (API keys are not used)")
 
 
 def codex_login(env=None) -> Path | None:
-    """The auth file of `codex login` (a ChatGPT/Codex subscription), if there is one. Only used when no API key is set."""
+    """The auth file of `codex login` (a ChatGPT/Codex subscription), if there is one."""
     env = os.environ if env is None else env
     f = Path(env.get("CODEX_HOME") or Path.home() / ".codex") / "auth.json"
     return f if f.is_file() else None
 
 
 def reviewer_auth(agent: str, env=None) -> str:
-    """How the reviewer will authenticate, for `factory doctor` and the wizard: a variable name, a login, or "" for nothing."""
+    """How an agent will sign in, for `factory doctor` and the wizard: a variable name, "codex login", or "" for nothing."""
     env = os.environ if env is None else env
+    if agent == "codex":
+        return "codex login" if codex_login(env) else ""
     try:
         return credential(env, agent)
     except SandboxError:
-        return "codex login" if agent == "codex" and codex_login(env) else ""
+        return ""
 
 
 def sandbox_env(proxy_url: str) -> dict[str, str]:
@@ -124,7 +126,7 @@ def proxy_argv(
         "--log",
         "/log/blocked.log",
     ]
-    for h in CODEX_LOGIN_HOSTS if login else AGENTS[agent]["hosts"]:
+    for h in AGENTS[agent]["hosts"]:
         command += ["--allow", h]
     return containers.run_argv(
         engine,
@@ -263,12 +265,12 @@ class SandboxRunner:
         if not eng.installed():
             raise SandboxError(f"{eng.name} is not installed on the runner")
         login = None
-        try:
+        if self.agent == "codex":
+            cred, login = None, codex_login(self.env)
+            if not login:
+                raise SandboxError("no Codex sign-in: run `codex login` (API keys are not used)")
+        else:
             cred = credential(self.env, self.agent)
-        except SandboxError:
-            if self.agent != "codex" or not (login := codex_login(self.env)):
-                raise
-            cred = None
         rid = uuid.uuid4().hex[:10]
         net, proxy, box = f"factory-{rid}", f"factory-proxy-{rid}", f"factory-run-{rid}"
         logs = log_dir(self.env)
@@ -283,7 +285,7 @@ class SandboxRunner:
                 (auth_copy / "auth.json").chmod(0o600)
             self._call(*eng.network_create_args(net))  # the sandbox reaches the proxy by IP: its network has no route out
             try:
-                eng.start_detached(proxy_argv(eng, proxy, net, logs, self.role, self.image, self.agent, bool(login)))
+                eng.start_detached(proxy_argv(eng, proxy, net, logs, self.role, self.image, self.agent))
             except containers.ContainerError as exc:
                 raise SandboxError(str(exc)) from None
             self._wait_for_proxy(proxy)
