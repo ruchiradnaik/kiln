@@ -8,13 +8,14 @@ Decisions the plan leaves open, plus the ones building the base turned up. Each 
    through in the thread (capped at `twin_rounds`), posts one `PROPOSAL:`, and builds only when that person replies `go`
    (`TwinProfile.perform("build")`, audited as `twin.build`). It still cannot approve, merge, commit or push, and it never decides infra,
    design or contract changes. Not built: a twin acting while its person is offline and nobody says `go`.
-2. **First customer.** Solo dev, a 5–20 person startup, or an enterprise on Teams? *Default: a small team.* Decided in passing: the factory
+2. ~~First customer~~ **Decided: an open-source package other teams install, for solo developers and for teams alike** (INSTALL.md, `factory init`).
+   Hosted and enterprise-on-Teams are out. Also decided:  the factory
    knows which repo to work on (`[repos.<name>]` with a description, `repos.route`): named in the request, or the only one, or it asks.
 3. ~~Which chat platform ships first?~~ **Decided: Google Chat** (`gchat.py`). Slack and Teams stay behind `chat.McpChatAdapter`.
 4. ~~Twin creation and consent~~ **Decided: opt-in.** `@factory twin on` / `off`, by the developer themselves (`twins.TwinStore`); profiles
    are built from CODEOWNERS and git history. Review comments and chat decisions are not ingested yet (the `retro` loop is the way in).
 5. **Reviewer model.** **Decided: a different model, Codex.** `reviewer_agent = "codex"` and `reviewer_model` in `factory.toml`; the sandbox
-   runs `codex exec` against `api.openai.com` only, read-only mount. **Unverified against a live Codex**: the flags
+   runs `codex exec` against `api.openai.com` only, read-only mount. It authenticates with a Codex subscription login (`codex login`; a throw-away copy of the auth file is mounted for the one review) or an API key, so either plugs in; `reviewer_agent = "claude"` is the fallback. **Unverified against a live Codex**: the flags
    (`--dangerously-bypass-approvals-and-sandbox`, because the container is the sandbox and Codex's own needs Landlock) and the credential name
    (`OPENAI_API_KEY`) come from its documentation, not from a run. Codex has no tool allowlist or cost cap; the read-only mount and the timeout bound it.
 6. ~~N, the rework cap.~~ **Confirmed: 3, hard maximum 5.** Needs real tasks to tune.

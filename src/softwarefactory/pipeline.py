@@ -23,7 +23,7 @@ from .tasks import State, Task, TaskStore
 from .triggers import Trigger, may_trigger
 from .worktrees import Worktrees
 
-SKILLS = Path(__file__).resolve().parent.parent.parent / "skills"
+SKILLS = Path(__file__).resolve().parent / "skills"
 READ_ONLY = ("Read", "Grep", "Glob")
 EDIT = ("Read", "Grep", "Glob", "Edit", "Write")
 

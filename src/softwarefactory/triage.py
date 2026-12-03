@@ -13,7 +13,7 @@ from pathlib import Path
 from .agents import AgentRunner
 
 CLASSES = {"bug", "feature", "infra", "design", "contract", "question", "other"}
-SKILLS = Path(__file__).resolve().parent.parent.parent / "skills"
+SKILLS = Path(__file__).resolve().parent / "skills"
 
 
 class TriageError(ValueError):

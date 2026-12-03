@@ -3,7 +3,6 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-# Not published: the plan ships no package releases. Installed from the repo (`pip install -e factory`).
 name = "softwarefactory"
 version = "0.1.0.dev0"
 description = "A chat-native software factory: digital twins discuss, one agent builds in a worktree, code-run checks and a blind reviewer gate every PR, a human merges."
@@ -18,6 +17,7 @@ factory = "softwarefactory.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
+"softwarefactory" = ["skills/*/SKILL.md", "bench/*.json"]
 "softwarefactory.sandbox" = ["templates/*"]
 
 [tool.pytest.ini_options]

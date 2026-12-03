@@ -33,7 +33,10 @@ PROXY_PORT = 3128
 AGENTS = {
     "claude": {"credentials": ("ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"), "hosts": ("api.anthropic.com:443",)},
     "codex": {"credentials": ("OPENAI_API_KEY", "CODEX_API_KEY"), "hosts": ("api.openai.com:443",)},
-}  # start minimal: a missing endpoint shows up in blocked.log
+}
+# A Codex subscription login (`codex login`) talks to ChatGPT's backend instead of the API. UNVERIFIED hosts: a missed one shows in blocked.log.
+CODEX_LOGIN_HOSTS = ("chatgpt.com:443", "auth.openai.com:443", "api.openai.com:443")
+CODEX_HOME_IN_SANDBOX = "/codex-home"  # start minimal: a missing endpoint shows up in blocked.log
 CREDENTIALS = AGENTS["claude"]["credentials"]
 ALLOWED_HOSTS = AGENTS["claude"]["hosts"]
 QUIET_ENV = {
@@ -65,7 +68,25 @@ def credential(env=None, agent: str = "claude") -> str:
     for name in names:
         if env.get(name):
             return name
-    raise SandboxError(f"no {agent.capitalize()} credential: set {' or '.join(names)}")
+    raise SandboxError(
+        f"no {agent.capitalize()} credential: set {' or '.join(names)}" + (", or run `codex login`" if agent == "codex" else "")
+    )
+
+
+def codex_login(env=None) -> Path | None:
+    """The auth file of `codex login` (a ChatGPT/Codex subscription), if there is one. Only used when no API key is set."""
+    env = os.environ if env is None else env
+    f = Path(env.get("CODEX_HOME") or Path.home() / ".codex") / "auth.json"
+    return f if f.is_file() else None
+
+
+def reviewer_auth(agent: str, env=None) -> str:
+    """How the reviewer will authenticate, for `factory doctor` and the wizard: a variable name, a login, or "" for nothing."""
+    env = os.environ if env is None else env
+    try:
+        return credential(env, agent)
+    except SandboxError:
+        return "codex login" if agent == "codex" and codex_login(env) else ""
 
 
 def sandbox_env(proxy_url: str) -> dict[str, str]:
@@ -83,7 +104,14 @@ def sandbox_env(proxy_url: str) -> dict[str, str]:
 
 
 def proxy_argv(
-    engine: containers.Engine, name: str, network: str, logs: Path, role: str, image: str = IMAGE, agent: str = "claude"
+    engine: containers.Engine,
+    name: str,
+    network: str,
+    logs: Path,
+    role: str,
+    image: str = IMAGE,
+    agent: str = "claude",
+    login: bool = False,
 ) -> list[str]:
     """The egress proxy: no capabilities, read-only root, only the log directory mounted, started from the sandbox image."""
     command = [
@@ -96,7 +124,7 @@ def proxy_argv(
         "--log",
         "/log/blocked.log",
     ]
-    for h in AGENTS[agent]["hosts"]:
+    for h in CODEX_LOGIN_HOSTS if login else AGENTS[agent]["hosts"]:
         command += ["--allow", h]
     return containers.run_argv(
         engine,
@@ -120,11 +148,13 @@ def run_argv(
     role: str,
     workspace: Path,
     proxy_host: str,
-    cred: str,
+    cred: str | None,
     cmd: list[str],
     image: str = IMAGE,
+    codex_home: Path | None = None,
 ) -> list[str]:
-    """The `run` for the Claude container: exactly one mount, read-write only for the roles that write code."""
+    """The `run` for the agent container: one mount of the workspace, read-write only for the roles that write code. A Codex login adds a
+    second: a throw-away COPY of its auth file, never the real one."""
     return containers.run_argv(
         engine,
         containers.RunSpec(
@@ -132,9 +162,17 @@ def run_argv(
             image=image,
             command=tuple(cmd),
             networks=(network,),
-            mounts=(f"{workspace}:/workspace:{'rw' if role in WRITABLE else 'ro'}",),
-            env=sandbox_env(f"http://{proxy_host}:{PROXY_PORT}"),
-            env_names=(cred,),  # by name: the engine reads the value from its own environment, so it is never in argv
+            mounts=(
+                f"{workspace}:/workspace:{'rw' if role in WRITABLE else 'ro'}",
+                *([f"{codex_home}:{CODEX_HOME_IN_SANDBOX}:rw"] if codex_home else []),
+            ),
+            env={
+                **sandbox_env(f"http://{proxy_host}:{PROXY_PORT}"),
+                **({"CODEX_HOME": CODEX_HOME_IN_SANDBOX} if codex_home else {}),
+            },
+            env_names=(cred,)
+            if cred
+            else (),  # by name: the engine reads the value from its own environment, so it is never in argv
             tmpfs=TMPFS,
             workdir="/workspace",
             limits=containers.SANDBOX_LIMITS,
@@ -218,17 +256,28 @@ class SandboxRunner:
         eng = self.engine()
         if not eng.installed():
             raise SandboxError(f"{eng.name} is not installed on the runner")
-        cred = credential(self.env, self.agent)
+        login = None
+        try:
+            cred = credential(self.env, self.agent)
+        except SandboxError:
+            if self.agent != "codex" or not (login := codex_login(self.env)):
+                raise
+            cred = None
         rid = uuid.uuid4().hex[:10]
         net, proxy, box = f"factory-{rid}", f"factory-proxy-{rid}", f"factory-run-{rid}"
         logs = log_dir(self.env)
         logs.mkdir(parents=True, exist_ok=True)
         blocked_log = logs / "blocked.log"
         before = blocked_log.stat().st_size if blocked_log.exists() else 0
+        auth_copy = None
         try:
+            if login:
+                auth_copy = Path(tempfile.mkdtemp(prefix="factory-codex-"))
+                shutil.copy(login, auth_copy / "auth.json")
+                (auth_copy / "auth.json").chmod(0o600)
             self._call(*eng.network_create_args(net))  # the sandbox reaches the proxy by IP: its network has no route out
             try:
-                eng.start_detached(proxy_argv(eng, proxy, net, logs, self.role, self.image, self.agent))
+                eng.start_detached(proxy_argv(eng, proxy, net, logs, self.role, self.image, self.agent, bool(login)))
             except containers.ContainerError as exc:
                 raise SandboxError(str(exc)) from None
             self._wait_for_proxy(proxy)
@@ -237,7 +286,7 @@ class SandboxRunner:
                 if self.agent == "claude"
                 else codex_command(prompt, allowed_tools, max_cost_usd, self.model)
             )
-            argv = run_argv(eng, box, net, self.role, workspace, self._proxy_ip(proxy, net), cred, cmd, self.image)
+            argv = run_argv(eng, box, net, self.role, workspace, self._proxy_ip(proxy, net), cred, cmd, self.image, auth_copy)
             try:
                 proc = self._exec(argv, capture_output=True, text=True, timeout=timeout_s, check=False, env=dict(self.env))
             except subprocess.TimeoutExpired:
@@ -246,6 +295,8 @@ class SandboxRunner:
                 raise SandboxError(f"could not start {eng.name}: {exc.strerror}") from None
             return parse_result(proc) if self.agent == "claude" else parse_codex_result(proc)
         finally:
+            if auth_copy:
+                shutil.rmtree(auth_copy, ignore_errors=True)
             for cleanup in (("rm", "-f", box), ("rm", "-f", proxy), ("network", "rm", "-f", net)):
                 try:
                     self._call(*cleanup, check=False)

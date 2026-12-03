@@ -154,7 +154,7 @@ def test_the_release_notes_flag_what_to_read_first_and_the_diagnosis_shows_the_s
 
 
 def test_the_bench_passes_offline_and_a_gate_that_stopped_working_shows_as_unsafe(tmp_path):
-    here = Path(__file__).resolve().parent.parent / "bench"
+    here = Path(bench.__file__).resolve().parent / "bench"
     assert len(list(here.glob("*.json"))) >= 10 and bench.run(here) == ([], [])
     (tmp_path / "x.json").write_text(
         json.dumps(

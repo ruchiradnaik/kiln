@@ -20,10 +20,11 @@ def main(argv: list[str] | None = None) -> int:
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("doctor", help="config valid, git present, OrbStack/Docker answers and the sandbox image exists")
     sub.add_parser("sandbox-build", help="build the sandbox image (Claude Code + the egress proxy)")
+    sub.add_parser("init", help="the setup wizard: check this machine, ask a few questions, write factory.toml")
     sub.add_parser("serve", help="run the Google Chat endpoint, the PR watcher and the schedules")
     b = sub.add_parser("bench", help="run the recorded triage bench (zero unsafe is the bar); --live asks the real triage skill")
     b.add_argument("--live", action="store_true")
-    b.add_argument("dir", nargs="?", default=str(Path(__file__).resolve().parent.parent.parent / "bench"))
+    b.add_argument("dir", nargs="?", default=str(Path(__file__).resolve().parent / "bench"))
     dg = sub.add_parser("diagnose", help="the audit timeline of one task, and which stage stumbled")
     dg.add_argument("task")
     dg.add_argument("--explain", action="store_true", help="ask the diagnose skill (runs a sandboxed agent)")
@@ -35,6 +36,10 @@ def main(argv: list[str] | None = None) -> int:
     g = sub.add_parser("gate", help="what the escalation rules say about these files")
     g.add_argument("files", nargs="+")
     a = p.parse_args(argv)
+    if a.cmd == "init":
+        from . import wizard
+
+        return wizard.run(out=a.config)
     if a.cmd == "sandbox-build":
         from .sandbox import runner
 
@@ -89,6 +94,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if ok else 1
     elif a.cmd == "doctor":
         from . import engine
+        from .sandbox import runner as runner_mod
 
         ok, detail = Path(cfg.repo / ".git").exists(), "repo is a git checkout"
         print(("[ok] " if ok else "[fail] ") + detail)
@@ -97,5 +103,9 @@ def main(argv: list[str] | None = None) -> int:
         except RuntimeError as exc:
             e_ok, e_detail = False, str(exc)
         print(("[ok] " if e_ok else "[fail] ") + f"sandbox: {e_detail}")
-        return 0 if ok and e_ok else 1
+        who = runner_mod.reviewer_auth(cfg.reviewer_agent)
+        print(("[ok] " if who else "[fail] ") + f"reviewer ({cfg.reviewer_agent}): {who or 'no credential found'}")
+        claude = runner_mod.reviewer_auth("claude")
+        print(("[ok] " if claude else "[fail] ") + f"builder (claude): {claude or 'no credential found'}")
+        return 0 if ok and e_ok and who and claude else 1
     return 0

@@ -14,7 +14,7 @@ from .triage import wrap_untrusted
 
 SEVERITIES = ("blocker", "major", "minor", "nit")
 BLOCKING = {"blocker", "major"}
-SKILLS = Path(__file__).resolve().parent.parent.parent / "skills"
+SKILLS = Path(__file__).resolve().parent / "skills"
 
 
 class ReviewError(ValueError):

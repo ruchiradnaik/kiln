@@ -23,9 +23,10 @@ chat  @factory build X ─▶ triage skill ─▶ hard gate (code) ─▶ plan �
 | `gchat.py` | Google Chat: verified inbound endpoint, thread-true posts through webhooks, thread log |
 | `github.py` | The draft-PR publisher (`gh`) and the watcher: CI, human pushes, merge and close |
 | `schedule.py`, `release.py`, `diagnose.py`, `bench.py` | Scheduled upkeep and the weekly retro, release notes, the audit timeline of a task, the triage bench |
+| `wizard.py` | `factory init`: checks the machine, asks the questions, writes `factory.toml` |
 | `wiring.py` | The production assembly (`factory serve`): sandbox, GitHub, Google Chat, schedules |
 | `tasks.py`, `claims.py`, `worktrees.py` | Task state machine, file-level claims, one git worktree per task |
-| `skills/*/SKILL.md` | Skills per stage: triage, clarify, spec, decompose, plan, implement (+ debug, verify, incident, maintain), review, rework, twin, retro, diagnose, and the `using-factory` index. See [SKILLS.md](SKILLS.md) |
+| `skills/*/SKILL.md` (in the package) | Skills per stage: triage, clarify, spec, decompose, plan, implement (+ debug, verify, incident, maintain), review, rework, twin, retro, diagnose, and the `using-factory` index. See [SKILLS.md](SKILLS.md) |
 | `triage.py`, `gate.py` | Triage verdict (with the prompt-injection and out-of-scope question) and the deterministic hard escalation rules |
 | `checks.py` | Checks stage: test tampering, scope limits, secret/pattern/dependency scans, red-to-green, the repo's own commands |
 | `review.py` | Blind reviewer (diff + evidence + conventions only) and the rework protocol |
@@ -35,6 +36,8 @@ chat  @factory build X ─▶ triage skill ─▶ hard gate (code) ─▶ plan �
 | `sandbox/`, `engine.py` | The engine: Claude Code in a network-isolated Docker container (OrbStack), allowlisted egress proxy, no secrets |
 
 ## Run it
+
+Installing it as a user: see [INSTALL.md](INSTALL.md) (`pip install`, `factory init`, the Chat app, `factory serve`). From a clone:
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r factory/requirements-dev.txt -e factory

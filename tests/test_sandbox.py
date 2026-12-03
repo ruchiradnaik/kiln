@@ -3,6 +3,7 @@ every call is recorded by a fake."""
 
 import asyncio
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -216,7 +217,7 @@ def test_codex_reviews_through_its_own_allowlist_and_credential_and_never_writes
 
 def make_codex(tmp_path, env, fake=None):
     return SandboxRunner("review", agent="codex", execute=fake or FakeEngine(), sleep=lambda s: None, which=lambda n: f"/usr/bin/{n}",
-                         env={**env, "FACTORY_SANDBOX_LOG_DIR": str(tmp_path / "logs")})  # fmt: skip
+                         env={"CODEX_HOME": str(tmp_path / "nocodex"), **env, "FACTORY_SANDBOX_LOG_DIR": str(tmp_path / "logs")})  # fmt: skip
 
 
 def test_the_claude_reviewer_can_name_a_model(tmp_path, ws):
@@ -225,3 +226,33 @@ def test_the_claude_reviewer_can_name_a_model(tmp_path, ws):
                       env={**KEY, "FACTORY_SANDBOX_LOG_DIR": str(tmp_path / "logs")})  # fmt: skip
     go(r, ws)
     assert "--model" in claude_run(fake) and "claude-opus-5-5" in claude_run(fake)
+
+
+def test_a_codex_subscription_login_works_with_a_throwaway_copy_and_its_own_hosts(tmp_path, ws):
+    home = tmp_path / "codexhome"
+    home.mkdir()
+    (home / "auth.json").write_text('{"tokens": "login-secret"}')
+    fake = FakeEngine(result="reviewed")
+    copies = []
+    real = fake.__call__
+
+    def spy(argv, **kw):
+        if argv[1:3] == ["run", "--rm"]:
+            m = [a for a in argv if a.endswith(":/codex-home:rw")]
+            copies.append(Path(m[0].split(":")[0]))
+            assert (copies[0] / "auth.json").read_text() == '{"tokens": "login-secret"}'  # a copy exists while the review runs
+        return real(argv, **kw)
+
+    r = make_codex(tmp_path, {"CODEX_HOME": str(home)}, spy)
+    assert go(r, ws) == "reviewed"
+    assert not copies[0].exists() and (home / "auth.json").exists()  # the copy is gone, the real login untouched
+    run_argv = next(a for a, _ in fake.calls if a[1:3] == ["run", "--rm"])
+    assert "CODEX_HOME=/codex-home" in run_argv and "login-secret" not in " ".join(" ".join(a) for a, _ in fake.calls)
+    assert len(mounts(run_argv)) == 2 and mounts(run_argv)[0].endswith(":/workspace:ro")
+    hosts = " ".join(" ".join(a) for a, _ in fake.calls if "--allow" in a)
+    assert "chatgpt.com:443" in hosts and "api.anthropic.com" not in hosts
+    assert runner.reviewer_auth("codex", {"CODEX_HOME": str(home)}) == "codex login"
+    assert (
+        runner.reviewer_auth("codex", {"OPENAI_API_KEY": "x", "CODEX_HOME": str(home)}) == "OPENAI_API_KEY"
+    )  # a key wins over a login
+    assert runner.reviewer_auth("codex", {"CODEX_HOME": str(tmp_path / "none")}) == ""
