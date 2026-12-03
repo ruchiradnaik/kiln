@@ -38,9 +38,7 @@ AGENTS = {
 }
 CREDENTIALS = AGENTS["claude"]["credentials"]
 ALLOWED_HOSTS = AGENTS["claude"]["hosts"]
-CODEX_HOME_IN_SANDBOX = "/codex-home"  # start minimal: a missing endpoint shows up in blocked.log
-CREDENTIALS = AGENTS["claude"]["credentials"]
-ALLOWED_HOSTS = AGENTS["claude"]["hosts"]
+CODEX_HOME_IN_SANDBOX = "/codex-home"
 QUIET_ENV = {
     "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
     "DISABLE_TELEMETRY": "1",

@@ -27,7 +27,7 @@ factory init
 ```
 
 `factory init` checks the machine, asks a few questions (just you or a team, who may start work, your repos, reviewer, the Chat app) and
-writes `factory.toml`. It never writes a secret into the file. Everything it asks is also a plain key you can edit: see
+writes `factory.toml`. It never writes a secret into the file: it also signs you in (below), saving the Claude token in `.factory-state/sign-in.env` (mode 0600, ignored by git). Everything it asks is also a plain key you can edit: see
 [factory.example.toml](factory.example.toml).
 
 Build the sandbox image once (it holds Claude Code, Codex and the egress proxy):
@@ -36,6 +36,12 @@ Build the sandbox image once (it holds Claude Code, Codex and the egress proxy):
 orb start                     # macOS; with Docker Desktop or Linux, make sure `docker info` works
 factory sandbox-build
 ```
+
+### Sign-in (subscription only, no API keys)
+
+- **Claude (builder):** `factory init` tells you to run `claude setup-token` and asks for the token it prints. It is saved privately and loaded
+  every time a `factory` command runs. Or set `CLAUDE_CODE_OAUTH_TOKEN` yourself.
+- **Codex (reviewer):** `factory init` runs `codex login` for you (browser sign-in) if Codex is installed (`npm install -g @openai/codex`).
 
 ## 3. The Google Chat app
 

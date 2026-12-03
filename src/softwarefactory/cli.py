@@ -8,7 +8,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import config, metrics
+from . import config, metrics, signin
 from .audit import AuditLog
 from .gate import Gate
 from .tasks import TaskStore
@@ -49,6 +49,7 @@ def main(argv: list[str] | None = None) -> int:
     except config.ConfigError as exc:
         print(f"config: {exc}", file=sys.stderr)
         return 2
+    signin.load(cfg.state_dir)
     audit = AuditLog(cfg.state_dir / "audit.jsonl")
     store = TaskStore(cfg.state_dir / "tasks", audit)
     if a.cmd == "serve":

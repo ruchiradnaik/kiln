@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import getpass
 import json
 import os
 import shutil
@@ -10,6 +11,7 @@ import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
+from . import signin
 from .sandbox import runner
 
 
@@ -62,12 +64,31 @@ def checks(env=None, which=shutil.which, execute=subprocess.run) -> list[tuple[b
         (bool(which("git")), "git"),
         (bool(gh), "gh, logged in (gh auth login)" if not gh else "gh is logged in"),
         (engine_ok, f"sandbox: {engine}"),
-        (bool(claude), f"Claude credential: {claude or 'none (run `claude setup-token`, then set CLAUDE_CODE_OAUTH_TOKEN)'}"),
+        (bool(claude), f"Claude sign-in: {claude or 'not yet (the wizard asks for it below)'}"),
     ]
 
 
+def sign_in(ask, say, secret, state_dir: Path, reviewer: str, env, which, execute) -> None:
+    """The two sign-ins, subscription only. Claude: paste the token `claude setup-token` prints (saved 0600 in the state dir, never in
+    factory.toml). Codex: run its own `codex login` here, in this terminal, if it is installed and nobody is signed in."""
+    signin.load(state_dir, env)
+    if runner.reviewer_auth("claude", env):
+        say("Claude: signed in (token found).")
+    else:
+        say("Claude: in another terminal run `claude setup-token` and sign in with your Claude account; it prints a token.")
+        token = secret("Paste the token here (hidden, blank to do it later): ").strip()
+        if token:
+            say(f"  Saved to {signin.save(state_dir, token)} (mode 0600).")
+    if reviewer != "codex" or runner.reviewer_auth("codex", env):
+        return
+    if not which("codex"):
+        say("Codex: not installed. `npm install -g @openai/codex`, then `codex login`.")
+    elif ask("Codex: sign in now with your ChatGPT account? (Y/n) [y]: ").strip().lower()[:1] != "n":
+        execute(["codex", "login"], check=False)  # its own browser sign-in; this process only waits
+
+
 def run(ask: Callable[[str], str] = input, say: Callable[[str], None] = print, out: str | Path = "factory.toml", env=None,
-        which=shutil.which, execute=subprocess.run, build=runner.build) -> int:  # fmt: skip
+        which=shutil.which, execute=subprocess.run, build=runner.build, secret=getpass.getpass) -> int:  # fmt: skip
     env = os.environ if env is None else env
     out = Path(out)
 
@@ -111,8 +132,6 @@ def run(ask: Callable[[str], str] = input, say: Callable[[str], None] = print, o
         f"Reviewer: Codex reviews with a different model than the one that builds ({'found ' + codex if codex else 'no Codex login found yet'})."
     )
     reviewer = "codex" if yes("Use Codex as the reviewer", True) else "claude"
-    if reviewer == "codex" and not codex:
-        say("  Before the first run: `codex login` (a ChatGPT/Codex subscription).")
 
     audience, port = q("Google Cloud project number of the Chat app"), int(q("Port to listen on", "8080"))
     space = q("Google Chat space id for scheduled and incident posts (blank to skip)")
@@ -122,6 +141,7 @@ def run(ask: Callable[[str], str] = input, say: Callable[[str], None] = print, o
     }  # fmt: skip
     out.write_text(render(answers))
     say(f"Wrote {out}.")
+    sign_in(ask, say, secret, out.parent / ".factory-state", reviewer, env, which, execute)
     if space:
         say(
             f"  Put the space's webhook URL in the environment: export {answers['webhook_env']}=<url>   (it is a secret; never in the file)"
