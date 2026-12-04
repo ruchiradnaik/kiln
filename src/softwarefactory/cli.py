@@ -20,7 +20,11 @@ def main(argv: list[str] | None = None) -> int:
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("doctor", help="config valid, git present, OrbStack/Docker answers and the sandbox image exists")
     sub.add_parser("sandbox-build", help="build the sandbox image (Claude Code + the egress proxy)")
-    sub.add_parser("init", help="the setup wizard: check this machine, ask a few questions, write factory.toml")
+    sub.add_parser(
+        "setup",
+        aliases=["init"],
+        help="open the setup page in your browser: check this machine, sign in, connect chat, write factory.toml",
+    )
     sub.add_parser("serve", help="run the Google Chat endpoint, the PR watcher and the schedules")
     b = sub.add_parser("bench", help="run the recorded triage bench (zero unsafe is the bar); --live asks the real triage skill")
     b.add_argument("--live", action="store_true")
@@ -36,10 +40,10 @@ def main(argv: list[str] | None = None) -> int:
     g = sub.add_parser("gate", help="what the escalation rules say about these files")
     g.add_argument("files", nargs="+")
     a = p.parse_args(argv)
-    if a.cmd == "init":
-        from . import wizard
+    if a.cmd in ("setup", "init"):
+        from . import webui
 
-        return wizard.run(out=a.config)
+        return webui.run(a.config)
     if a.cmd == "sandbox-build":
         from .sandbox import runner
 

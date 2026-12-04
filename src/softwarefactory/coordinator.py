@@ -1,0 +1,218 @@
+"""The coordinator: the shared state of a team install, served over HTTPS to the workers on each developer's machine. It owns the task store,
+the file claims, the audit chain and the job queue, and it is the only thing that posts to chat for a worker. A worker holds one token that
+names its person; with it, it can only touch the job it has leased:
+
+    lease -> (task.save / claim / audit / say, while it works) -> complete
+
+shortcut: one coordinator process with one lock, state in files (the stores are not safe for two writers). Upgrade to a database when
+the coordinator must scale beyond one process."""
+
+from __future__ import annotations
+
+import hmac
+import json
+import os
+import sys
+import threading
+import time
+import uuid
+from collections.abc import Callable
+from dataclasses import asdict
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from .actors import Actor
+from .audit import AuditLog
+from .claims import ClaimConflict, ClaimTable
+from .tasks import Task, TaskStore
+from .triggers import Trigger
+
+LEASE_S = 120  # a worker that stops heartbeating loses its job to the queue
+KINDS = ("start",)  # what a job can ask a worker to do (slice 2 adds more)
+
+
+class Refused(PermissionError):
+    pass
+
+
+class Coordinator:
+    def __init__(self, state_dir: str | Path, tokens: dict[str, str], post: Callable[[str, str, str], None], clock=time.time):
+        """`tokens`: secret token -> the person (login) whose worker holds it."""
+        self.root, self.tokens, self._post, self._clock = Path(state_dir), tokens, post, clock
+        self.audit = AuditLog(self.root / "audit.jsonl", clock)
+        self.store = TaskStore(self.root / "tasks", self.audit, clock)
+        self._lock = threading.RLock()
+        (self.root / "jobs").mkdir(parents=True, exist_ok=True)
+
+    # ---- who is calling
+    def who(self, token: str) -> str:
+        for t, login in self.tokens.items():
+            if hmac.compare_digest(t, token):
+                return login
+        raise Refused("unknown worker token")
+
+    # ---- the job queue
+    def _job_path(self, job_id: str) -> Path:
+        return self.root / "jobs" / f"{job_id}.json"
+
+    def _jobs(self) -> list[dict]:
+        out = [json.loads(p.read_text()) for p in (self.root / "jobs").glob("*.json")]
+        return sorted(out, key=lambda j: j["seq"])  # arrival order, even for jobs made in the same instant
+
+    def _put(self, job: dict) -> None:
+        tmp = self._job_path(job["id"]).with_suffix(".tmp")
+        tmp.write_text(json.dumps(job))
+        os.replace(tmp, self._job_path(job["id"]))
+
+    def enqueue(self, assignee: str, kind: str, trigger: Trigger) -> str:
+        """Called by the chat service on the coordinator: this person's worker should do this."""
+        if kind not in KINDS:
+            raise ValueError(f"unknown job kind {kind}")
+        with self._lock:
+            job = {"seq": max((j["seq"] for j in self._jobs()), default=0) + 1, "id": uuid.uuid4().hex[:10], "assignee": assignee, "kind": kind, "state": "queued", "created": self._clock(),
+                   "lease_until": 0.0, "trigger": {**asdict(trigger), "actor": asdict(trigger.actor)}}  # fmt: skip
+            self._put(job)
+            return job["id"]
+
+    def lease(self, login: str) -> dict | None:
+        """The oldest job for this person that is queued, or whose worker stopped heartbeating. One job at a time per person."""
+        with self._lock:
+            now, mine = self._clock(), [j for j in self._jobs() if j["assignee"] == login]
+            if any(j["state"] == "leased" and j["lease_until"] > now for j in mine):
+                return None
+            for j in mine:
+                if j["state"] in ("queued", "leased"):
+                    j["state"], j["lease_until"] = "leased", now + LEASE_S
+                    self._put(j)
+                    return j
+            return None
+
+    def _leased(self, login: str, job_id: str) -> dict:
+        try:
+            j = json.loads(self._job_path(job_id).read_text())
+        except (FileNotFoundError, ValueError):
+            raise Refused("no such job") from None
+        if j["assignee"] != login or j["state"] != "leased" or j["lease_until"] <= self._clock():
+            raise Refused("that job is not leased to you")
+        return j
+
+    def heartbeat(self, login: str, job_id: str) -> None:
+        with self._lock:
+            j = self._leased(login, job_id)
+            j["lease_until"] = self._clock() + LEASE_S
+            self._put(j)
+
+    def complete(self, login: str, job_id: str, ok: bool = True) -> None:
+        with self._lock:
+            j = self._leased(login, job_id)
+            j["state"] = "done" if ok else "failed"
+            self._put(j)
+
+    # ---- state a worker may touch, only while it holds the job
+    def save_task(self, login: str, job_id: str, task: dict) -> None:
+        with self._lock:
+            j = self._leased(login, job_id)
+            key = j["trigger"]["key"]
+            tk = (task.get("trigger") or {}).get("key", "")
+            if not (tk == key or tk.startswith(key + "#")):
+                raise Refused("that task is not this job's")
+            task = {**task, "state": task.get("state", "decided")}
+            from .tasks import State
+
+            t = Task(**{**task, "state": State(task["state"])})
+            try:
+                if self.store.get(t.id).trigger["key"] != tk:
+                    raise Refused("task id belongs to another request")
+            except FileNotFoundError:
+                pass
+            self.store.save(t)
+
+    def get_task(self, task_id: str) -> dict:
+        t = self.store.get(task_id)
+        return {**asdict(t), "state": t.state.value}
+
+    def all_tasks(self) -> list[dict]:
+        return [{**asdict(t), "state": t.state.value} for t in self.store.all()]
+
+    def _claims(self, repo: str) -> ClaimTable:
+        return ClaimTable(self.root / f"claims-{''.join(c for c in repo if c.isalnum() or c in '-_') or 'default'}.json")
+
+    def claim(self, login: str, job_id: str, repo: str, task_id: str, paths: list[str]) -> dict:
+        with self._lock:
+            self._leased(login, job_id)
+            try:
+                self._claims(repo).claim(task_id, paths)
+            except ClaimConflict as c:
+                return {"ok": False, "other": c.other, "path": c.path}
+            return {"ok": True}
+
+    def release(self, login: str, job_id: str, repo: str, task_id: str) -> None:
+        with self._lock:
+            self._leased(login, job_id)
+            self._claims(repo).release(task_id)
+
+    def held(self, repo: str) -> dict:
+        return self._claims(repo).held()
+
+    def audit_append(self, login: str, job_id: str, event: str, task_id: str, actor: dict, cost_usd: float, data: dict) -> dict:
+        with self._lock:
+            self._leased(login, job_id)
+            if actor.get("kind") == "human" and actor.get("id") != login:
+                raise Refused("a worker can only record its own person as the human actor")
+            return self.audit.append(event, task_id, Actor(actor["kind"], actor["id"]), cost_usd=cost_usd, **data)
+
+    def say(self, login: str, job_id: str, text: str) -> None:
+        """Only into the thread the job came from: a worker cannot post anywhere else."""
+        with self._lock:
+            j = self._leased(login, job_id)
+            channel, _, thread = j["trigger"]["thread"].partition("/")
+        self._post(channel, thread, text)
+
+
+def serve(co: Coordinator, port: int = 8081, host: str = "127.0.0.1") -> ThreadingHTTPServer:
+    ops: dict[str, Callable[[str, dict], object]] = {
+        "lease": lambda who, b: co.lease(who),
+        "heartbeat": lambda who, b: co.heartbeat(who, b["job"]),
+        "complete": lambda who, b: co.complete(who, b["job"], bool(b.get("ok", True))),
+        "task.save": lambda who, b: co.save_task(who, b["job"], b["task"]),
+        "task.get": lambda who, b: co.get_task(b["id"]),
+        "task.all": lambda who, b: co.all_tasks(),
+        "claim": lambda who, b: co.claim(who, b["job"], b["repo"], b["task"], b["paths"]),
+        "release": lambda who, b: co.release(who, b["job"], b["repo"], b["task"]),
+        "held": lambda who, b: co.held(b["repo"]),
+        "audit": lambda who, b: co.audit_append(who, b["job"], b["event"], b["task"], b["actor"], float(b.get("cost", 0)), b.get("data", {})),
+        "say": lambda who, b: co.say(who, b["job"], str(b["text"])[:3500]),
+    }  # fmt: skip
+
+    class H(BaseHTTPRequestHandler):
+        def _reply(self, code: int, body) -> None:
+            raw = json.dumps(body).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def do_POST(self):  # noqa: N802
+            op = self.path.removeprefix("/w/")
+            try:
+                who = co.who(self.headers.get("Authorization", "").removeprefix("Bearer "))
+            except Refused:
+                return self._reply(401, {"error": "unknown worker token"})
+            if op not in ops:
+                return self._reply(404, {"error": "no such operation"})
+            n = min(int(self.headers.get("Content-Length") or 0), 2_000_000)
+            try:
+                self._reply(200, {"result": ops[op](who, json.loads(self.rfile.read(n) or b"{}"))})
+            except Refused as exc:
+                self._reply(403, {"error": str(exc)})
+            except (KeyError, TypeError, ValueError, FileNotFoundError) as exc:
+                self._reply(400, {"error": f"{type(exc).__name__}: {exc}"})
+            except Exception as exc:  # noqa: BLE001 - a bad call must not kill the coordinator
+                print(f"coordinator: {op} failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+                self._reply(500, {"error": "failed"})
+
+        def log_message(self, *a):
+            pass
+
+    return ThreadingHTTPServer((host, port), H)

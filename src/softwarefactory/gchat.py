@@ -15,21 +15,16 @@ import base64
 import hashlib
 import hmac
 import json
-import re
-import sys
 import time
 import urllib.request
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from .chat import Message
+from .chat import LoggedAdapter, Message
 
 CHAT_ISSUER = "chat@system.gserviceaccount.com"
 CHAT_JWKS = "https://www.googleapis.com/service_accounts/v1/jwk/" + CHAT_ISSUER
 _SHA256 = bytes.fromhex("3031300d060960864801650304020105000420")  # DigestInfo prefix for SHA-256 (RFC 8017)
-MAX_BODY = 1_000_000
 MAX_TEXT = 3500  # a Chat message holds 4096 characters
 
 
@@ -127,19 +122,12 @@ def _post_json(url: str, payload: dict) -> None:
         pass
 
 
-class GChatAdapter:
+class GChatAdapter(LoggedAdapter):
     platform = "gchat"
 
     def __init__(self, webhooks: dict[str, str], log_dir: str | Path, post: Callable[[str, dict], None] = _post_json):
-        self.webhooks, self.log_dir, self._post = webhooks, Path(log_dir), post
-
-    def _log(self, channel: str, thread: str) -> Path:
-        return self.log_dir / (re.sub(r"[^\w-]", "_", f"{channel}-{thread}") + ".jsonl")
-
-    def record(self, m: Message) -> None:
-        self.log_dir.mkdir(parents=True, exist_ok=True)
-        with open(self._log(m.channel, m.thread), "a") as f:
-            f.write(json.dumps({"user": m.user, "text": m.text, "bot": m.user_is_bot}) + "\n")
+        super().__init__(log_dir)
+        self.webhooks, self._post = webhooks, post
 
     def post(self, channel: str, thread: str, text: str) -> None:
         url = self.webhooks.get(channel)
@@ -153,55 +141,17 @@ class GChatAdapter:
         )
         self.record(Message("gchat", channel, thread, "factory", text, True))
 
-    def history(self, channel: str, thread: str) -> list[Message]:
+
+def make_http(verify: Callable[[str], dict]):
+    """The `Platform.http` of Google Chat: every request must carry a Google-signed token before anything is read."""
+
+    def http(headers: dict, body: bytes):
         try:
-            rows = [json.loads(x) for x in self._log(channel, thread).read_text().splitlines() if x]
-        except FileNotFoundError:
-            return []
-        return [Message("gchat", channel, thread, r["user"], r["text"], r["bot"]) for r in rows]
+            verify(headers.get("authorization", ""))
+            return 200, b"{}", parse_event(json.loads(body))
+        except AuthError:
+            return 401, b"{}", None
+        except ValueError:
+            return 400, b"{}", None
 
-
-def serve(
-    handle: Callable[[Message], None], verify: Callable[[str], dict], adapter: GChatAdapter, port: int, host: str = "127.0.0.1"
-):
-    """The inbound endpoint. One worker, so tasks run one after another (shortcut: parallel tasks need a lock on the claim table's
-    callers; the audit log and task store are not safe for concurrent writers). Returns the server; the caller runs `serve_forever`."""
-    pool = ThreadPoolExecutor(max_workers=1)
-
-    def work(m: Message) -> None:
-        try:
-            handle(m)
-        except Exception as exc:  # noqa: BLE001 - never kill the worker; the person sees nothing, the operator sees stderr
-            print(f"factory: handling a chat message failed: {type(exc).__name__}: {exc}", file=sys.stderr)
-
-    class Handler(BaseHTTPRequestHandler):
-        def _reply(self, code: int, body: bytes = b"{}") -> None:
-            self.send_response(code)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-
-        def do_POST(self):  # noqa: N802 - http.server's name
-            n = int(self.headers.get("Content-Length") or 0)
-            if self.path != "/chat" or not 0 < n <= MAX_BODY:
-                return self._reply(404 if self.path != "/chat" else 413)
-            body = self.rfile.read(n)
-            try:
-                verify(self.headers.get("Authorization", ""))
-                m = parse_event(json.loads(body))
-            except AuthError:
-                return self._reply(401)
-            except ValueError:
-                return self._reply(400)
-            if m:
-                adapter.record(m)
-                pool.submit(work, m)
-            self._reply(200)
-
-        def log_message(self, *a):  # quiet: the audit log is the record
-            pass
-
-    server = ThreadingHTTPServer((host, port), Handler)
-    server.pool = pool  # the one worker: periodic jobs go through it too
-    return server
+    return http

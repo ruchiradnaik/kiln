@@ -62,9 +62,7 @@ class Config:
     repos: dict[str, RepoCfg] = field(default_factory=dict)  # name -> repo; empty means just `repo`, named "default"
     spec_min_paths: int = 4  # a feature touching this many paths gets a one-page spec a person approves before planning
     schedules: tuple[Schedule, ...] = ()
-    gchat: dict = field(
-        default_factory=dict
-    )  # audience, issuer, jwks_url, email, port, webhooks = {space id: env var holding the URL}
+    chat: dict = field(default_factory=dict)  # the table named by chat_platform: [gchat], [slack] or [teams] (see platforms.py)
 
     def registry(self) -> dict[str, RepoCfg]:
         return self.repos or {"default": RepoCfg(self.repo, self.base_branch, "", self.test_command, self.external_checks)}
@@ -85,6 +83,8 @@ def load(path: str | Path) -> Config:
         raw = tomllib.loads(p.read_text())
     except (OSError, tomllib.TOMLDecodeError) as exc:
         raise ConfigError(f"{p}: {exc}") from None
+    if raw.get("chat_platform", "gchat") not in ("gchat", "slack", "teams"):
+        raise ConfigError("chat_platform must be gchat, slack or teams")
     if raw.get("auto_merge"):
         raise ConfigError("auto_merge is never allowed: a human merges every PR")
     if "repo" not in raw and not raw.get("repos"):
@@ -124,5 +124,5 @@ def load(path: str | Path) -> Config:
         repos=repos,
         spec_min_paths=int(raw.get("spec_min_paths", 4)),
         schedules=tuple(Schedule(**x) for x in raw.get("schedule", ())),
-        gchat=raw.get("gchat", {}),
+        chat=raw.get(raw.get("chat_platform", "gchat"), {}),
     )

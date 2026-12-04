@@ -11,7 +11,7 @@ Decisions the plan leaves open, plus the ones building the base turned up. Each 
 2. ~~First customer~~ **Decided: an open-source package other teams install, for solo developers and for teams alike** (INSTALL.md, `factory init`).
    Hosted and enterprise-on-Teams are out. Also decided:  the factory
    knows which repo to work on (`[repos.<name>]` with a description, `repos.route`): named in the request, or the only one, or it asks.
-3. ~~Which chat platform ships first?~~ **Decided: Google Chat** (`gchat.py`). Slack and Teams stay behind `chat.McpChatAdapter`.
+3. ~~Which chat platform ships first?~~ **Decided: plug and play, by config.** Google Chat, Slack and Teams each ship as a connector (`gchat.py`, `slack.py`, `teams.py`) behind `chat.Platform`; one platform per install (`chat_platform`). Slack and Teams are unverified against live apps. `chat.McpChatAdapter` is no longer used by the wiring.
 4. ~~Twin creation and consent~~ **Decided: opt-in.** `@factory twin on` / `off`, by the developer themselves (`twins.TwinStore`); profiles
    are built from CODEOWNERS and git history. Review comments and chat decisions are not ingested yet (the `retro` loop is the way in).
 5. **Reviewer model.** **Decided: a different model, Codex.** `reviewer_agent = "codex"` and `reviewer_model` in `factory.toml`; the sandbox
@@ -32,8 +32,7 @@ Decisions the plan leaves open, plus the ones building the base turned up. Each 
 10. **New repo or this one?** The plan says "the first document of the new repo". The factory lives in `factory/` of this repo for now.
 11. **Who can trigger?** `triggerers` is an explicit list of chat user ids; empty means nobody. Per-channel and per-repo rules
     (Phase 5 "per-team settings") are not modelled.
-12. **MCP tool names** (Slack/Teams only; Google Chat does not use MCP). Each platform's MCP server names its post/read tools differently; they are configuration of `McpChatAdapter`.
-    Which servers do we standardise on, and who runs them?
+12. ~~MCP tool names~~ **Moot:** Slack and Teams talk to their own APIs directly, so no MCP server is needed.
 13. **Existing tests.** The tampering check lets a task *add* tests (new files, pure additions) but flags any edit or removal of an
     existing test line. Is adding a test function to an existing file always fine? Is renaming ever?
 14. **Dependency and secret scanners.** Built-ins are regex and manifest-diff only. Real scanners (gitleaks, pip-audit, semgrep) can
@@ -50,14 +49,16 @@ Decisions the plan leaves open, plus the ones building the base turned up. Each 
 
 ## From building the wiring
 
-21. **Chat identity and GitHub identity are different.** `triggerers` and twin ids are the Google Chat email; CODEOWNERS and `record_merge` use
+21. **Chat identity and GitHub identity are different.** `triggerers` and twin ids are the chat email (Slack: the email Slack has; Teams: the Entra object id, because Teams sends no email); CODEOWNERS and `record_merge` use
     GitHub logins. A twin's ownership therefore comes from git history (by email) more than from CODEOWNERS. Needs a small people map.
-22. **Google Chat shortcuts** (`gchat.py`): one incoming webhook per space (so one space per webhook, URL kept in an environment variable); a reply
+22. **Chat shortcuts** (Google Chat first; Slack replies need the bot in the channel; Teams replies need a first message from that conversation so the service URL is known). Google Chat (`gchat.py`): one incoming webhook per space (so one space per webhook, URL kept in an environment variable); a reply
     in a thread must @mention the app to reach it; the app is reached over HTTPS you expose (a tunnel or proxy; the server binds 127.0.0.1);
     the thread history is a local log, not read from Chat. The endpoint format was written from Google's documentation and is unverified against a real app.
 23. **One worker.** The service runs one task at a time (the task store, claims and audit log are not safe for concurrent writers), so
     `decompose`'s parallel tasks run one after another. Parallel needs locks on those three.
-24. **Scheduled and incident tasks have no thread.** They post into `[gchat] ops_space` (a new thread per post, since webhooks cannot reuse a
+24. **Scheduled and incident tasks have no thread.** They post into the platform's ops target (`ops_space`, `ops_channel` or `ops_conversation`) (a new thread per post, since webhooks cannot reuse a
     thread that was not started by them). The log watcher that produces incidents is still only `incident_trigger`.
 25. **`decompose` depends on the model's path lists.** Code refuses a split whose paths overlap, but cannot know a path list is complete; the
     gate and claims still run per task on the real diff.
+26. **Setup page runs real sign-in commands.** `factory setup` runs `claude setup-token` and `codex login` under a terminal and reads the
+    token from `claude setup-token`'s output. How they print and prompt is from their docs, not a live run; the paste box is the fallback.

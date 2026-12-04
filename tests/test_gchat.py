@@ -10,7 +10,8 @@ import urllib.request
 
 import pytest
 
-from softwarefactory import gchat
+from softwarefactory import gchat, inbound
+from softwarefactory.chat import Platform
 from softwarefactory.gchat import AuthError, GChatAdapter, Jwks, parse_event, verify_jwt
 
 P = 93701133909962698993439296777424832149198772354257376224376652534059727575521
@@ -147,7 +148,8 @@ def test_the_endpoint_answers_fast_refuses_what_it_cannot_verify_and_hands_messa
         seen.append(m)
         done.set()
 
-    server = gchat.serve(handle, verify, GChatAdapter({}, tmp_path), 0)
+    adapter = GChatAdapter({}, tmp_path)
+    server = inbound.serve(Platform("gchat", "/chat", adapter, gchat.make_http(verify), lambda x: ""), handle, port=0)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{server.server_address[1]}"
 

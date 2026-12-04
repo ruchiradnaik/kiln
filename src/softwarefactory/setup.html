@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Factory setup</title>
+<style>
+:root{
+  --bg:#f4f3ef;--panel:#fbfaf7;--ink:#1c1b18;--mut:#5d5b54;--line:#dcdad2;--field:#fff;
+  --acc:#1d4fc4;--onacc:#fff;--ok:#146c38;--bad:#a8261c;--okbg:#e3f1e8;--badbg:#f8e4e1;--focus:#1d4fc4;
+  --sh:0 1px 2px rgba(28,27,24,.06),0 4px 14px rgba(28,27,24,.05);
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+@media(prefers-color-scheme:dark){:root{
+  --bg:#141412;--panel:#1b1b18;--ink:#ecebe5;--mut:#a3a199;--line:#33322d;--field:#11110f;
+  --acc:#8fb2ff;--onacc:#0e1220;--ok:#6fd49a;--bad:#ff8f82;--okbg:#17291e;--badbg:#321a17;--focus:#8fb2ff;
+  --sh:0 1px 2px rgba(0,0,0,.4),0 4px 14px rgba(0,0,0,.3)}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{scroll-behavior:smooth;scroll-padding-top:20px}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;accent-color:var(--acc)}
+::selection{background:var(--acc);color:var(--onacc)}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:4px}
+.shell{max-width:980px;margin:0 auto;padding:40px 20px 96px;display:grid;grid-template-columns:200px minmax(0,1fr);gap:40px}
+header{grid-column:1/-1}
+h1{font-size:26px;line-height:1.2;margin:0 0 6px;letter-spacing:-.01em;text-wrap:balance}
+.lede{margin:0;color:var(--mut);max-width:62ch}
+nav{position:sticky;top:24px;align-self:start}
+nav ol{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+nav a{display:flex;gap:10px;align-items:center;min-height:40px;padding:6px 10px;border-radius:8px;color:var(--mut);text-decoration:none}
+nav a:hover{background:var(--panel);color:var(--ink)}
+nav a[aria-current=step]{background:var(--panel);color:var(--ink);font-weight:600;box-shadow:var(--sh)}
+.dot{flex:none;width:22px;height:22px;border-radius:50%;border:1.5px solid var(--line);display:grid;place-items:center;font-size:12px;font-weight:600;color:var(--mut)}
+.done .dot{background:var(--ok);border-color:var(--ok);color:var(--bg)}
+.done{color:var(--ink)}
+svg.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+main{min-width:0}
+section{padding:0 0 32px;margin:0 0 32px;border-bottom:1px solid var(--line)}
+section:last-of-type{border-bottom:0}
+h2{font-size:18px;line-height:1.3;margin:0 0 4px;text-wrap:balance}
+.why{margin:0 0 18px;color:var(--mut);max-width:62ch}
+label{display:block;font-size:13px;font-weight:600;margin:16px 0 6px}
+label.inline{display:flex;gap:10px;align-items:center;font-weight:400;font-size:15px;margin:14px 0 0;min-height:32px}
+input[type=text],input[type=password],input:not([type]),textarea{width:100%;min-height:40px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--field);color:var(--ink);font:inherit}
+input::placeholder,textarea::placeholder{color:var(--mut);opacity:1}
+input[type=checkbox]{width:18px;height:18px;margin:0}
+textarea{resize:vertical}
+button{min-height:40px;padding:8px 16px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);font:inherit;font-weight:500;cursor:pointer;transition:background .15s,border-color .15s,transform .15s}
+button:hover:not(:disabled){border-color:var(--mut)}
+button:active:not(:disabled){transform:translateY(1px)}
+button.p{background:var(--acc);border-color:var(--acc);color:var(--onacc)}
+button.p:hover:not(:disabled){filter:brightness(1.08)}
+button:disabled{opacity:.55;cursor:not-allowed}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.row>input{flex:1;min-width:200px}
+.mut{color:var(--mut);font-size:13px}
+.state{display:inline-flex;gap:6px;align-items:center;font-size:13px;font-weight:600;padding:2px 10px;border-radius:99px;background:var(--line);color:var(--mut)}
+.state.ok{background:var(--okbg);color:var(--ok)}
+.state.bad{background:var(--badbg);color:var(--bad)}
+.who{display:grid;grid-template-columns:96px 1fr auto;gap:12px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}
+.who:first-of-type{border-top:0}
+.who b{font-weight:600}
+.checks{display:grid;gap:6px;margin:0 0 14px}
+.chk{display:flex;gap:10px;align-items:flex-start}
+.chk svg{margin-top:4px}
+.chk.ok{color:var(--ok)}.chk.bad{color:var(--bad)}
+.chk span{color:var(--ink)}
+pre{background:var(--field);border:1px solid var(--line);border-radius:8px;padding:10px 12px;max-height:180px;overflow:auto;font:12px/1.5 var(--mono);white-space:pre-wrap;margin:10px 0 0}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px}
+.tabs button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+ol.steps{margin:6px 0 4px;padding-left:20px;color:var(--mut);font-size:14px;max-width:64ch}
+ol.steps li{margin:4px 0}
+.repo{border-top:1px solid var(--line);margin-top:18px;padding-top:2px}
+.repo:first-child{border-top:0;margin-top:0}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}
+details{margin-top:12px}
+summary{cursor:pointer;color:var(--mut);font-size:13px;min-height:32px;display:flex;align-items:center}
+#msg{margin-top:14px;min-height:22px}
+.note{display:flex;gap:8px;align-items:flex-start;padding:10px 12px;border-radius:8px;font-size:14px}
+.note.ok{background:var(--okbg);color:var(--ok)}.note.bad{background:var(--badbg);color:var(--bad)}
+.note svg{margin-top:4px}
+@media(max-width:760px){
+ .shell{grid-template-columns:1fr;gap:20px;padding-top:24px}
+ nav{position:static;overflow-x:auto}
+ nav ol{grid-auto-flow:column;grid-auto-columns:max-content}
+ .who{grid-template-columns:1fr;gap:6px}
+ .grid2{grid-template-columns:1fr}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+ <symbol id="ic-ok" viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.8"/></symbol>
+ <symbol id="ic-x" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></symbol>
+</svg>
+<div class="shell">
+<header>
+  <h1>Factory setup</h1>
+  <p class="lede">Runs on this machine only. Sign-ins and chat secrets are saved here in a file only you can read. They never go into the config.</p>
+</header>
+
+<nav aria-label="Setup steps"><ol id="rail">
+  <li><a href="#s1" id="n1"><span class="dot">1</span>Machine</a></li>
+  <li><a href="#s2" id="n2"><span class="dot">2</span>Sign in</a></li>
+  <li><a href="#s3" id="n3"><span class="dot">3</span>People and repos</a></li>
+  <li><a href="#s4" id="n4"><span class="dot">4</span>Chat</a></li>
+  <li><a href="#s5" id="n5"><span class="dot">5</span>Start</a></li>
+</ol></nav>
+
+<main>
+<section id="s1"><h2>Check this machine</h2>
+<p class="why">The factory needs git, a GitHub login and a running sandbox.</p>
+<div id="checks" class="checks mut" role="status">Checking…</div>
+<div class="row"><button id="build" onclick="act('build-sandbox','sandbox')">Build the sandbox image</button><span class="mut">Needs OrbStack or Docker running.</span></div>
+<pre id="log-sandbox" role="log" aria-label="Sandbox build output" hidden></pre></section>
+
+<section id="s2"><h2>Sign in</h2>
+<p class="why">Each button opens the product's own browser login. The factory keeps the result on this machine.</p>
+<div class="who"><b>Claude</b><span><span id="claude-state" class="state">Not signed in</span></span><button id="b-claude" class="p" onclick="login('claude')">Sign in with Claude</button></div>
+<pre id="log-claude" role="log" aria-label="Claude sign-in output" hidden></pre>
+<div class="row" id="claude-ask" hidden style="margin-top:10px"><input id="claude-in" aria-label="Code from the Claude sign-in" placeholder="If it asks for a code, paste it here"><button onclick="sendIn('claude','claude-in')">Send</button></div>
+<details><summary>Sign-in did not work? Paste a token instead</summary><div class="row" style="margin-top:8px"><input id="tok" type="password" aria-label="Claude token" placeholder="Token from claude setup-token" autocomplete="off"><button onclick="paste()">Save token</button></div></details>
+<div class="who"><b>Codex</b><span><span id="codex-state" class="state">Not signed in</span></span><button id="b-codex" onclick="login('codex')">Sign in with ChatGPT</button></div>
+<pre id="log-codex" role="log" aria-label="Codex sign-in output" hidden></pre>
+<p class="mut" style="margin-top:6px">Codex reviews what Claude builds, so a second model checks the work. Without it, Claude reviews.</p></section>
+
+<section id="s3"><h2>People and repositories</h2>
+<p class="why">Only the people listed can start work. The factory picks a repository from the one named in a request, or asks.</p>
+<label for="people">Who may start work</label>
+<textarea id="people" rows="2" placeholder="ana@example.com, ben@example.com"></textarea>
+<p class="mut" style="margin:6px 0 0">One per line or comma separated. Chat email, or the Entra object id on Teams.</p>
+<div id="repos" style="margin-top:8px"></div><button onclick="addRepo()" style="margin-top:14px">Add a repository</button>
+<label class="inline"><input type="checkbox" id="reviewer-codex"> Review with Codex</label>
+<label class="inline"><input type="checkbox" id="retro"> Weekly retro that proposes conventions</label></section>
+
+<section id="s4"><h2>Chat</h2>
+<p class="why">Pick the platform your organisation uses. Only one runs per install.</p>
+<div class="tabs" id="tabs" role="group" aria-label="Chat platform"></div><div id="chat-fields"></div></section>
+
+<section id="s5"><h2>Save and start</h2>
+<p class="why">Saving writes factory.toml next to this setup. Starting runs the factory from this page.</p>
+<div class="row"><button class="p" onclick="save()">Save settings</button><button id="b-start" onclick="act('start','factory')">Start the factory</button><button onclick="act('stop','factory')">Stop</button></div>
+<div id="msg" role="status" aria-live="polite"></div><pre id="log-factory" role="log" aria-label="Factory output" hidden></pre></section>
+</main></div>
+<script>
+const T="__TOKEN__",$=id=>document.getElementById(id);
+const api=(p,b)=>fetch('/api/'+p,{method:b===undefined?'GET':'POST',headers:{'X-Token':T,'Content-Type':'application/json'},body:b===undefined?undefined:JSON.stringify(b)}).then(r=>r.json());
+const ic=n=>`<svg class="i" aria-hidden="true"><use href="#ic-${n}"/></svg>`;
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const note=(ok,t)=>`<div class="note ${ok?'ok':'bad'}">${ic(ok?'ok':'x')}<span>${esc(t)}</span></div>`;
+const PLAT={
+ gchat:{name:'Google Chat',help:['In Google Cloud, create a Chat app with an HTTP endpoint. Set its URL to https://YOUR-HOST/chat. A tunnel such as Cloudflare Tunnel or ngrok to this machine works.','Copy the Cloud project number into the first field.','In the space, add an incoming webhook under Apps and integrations, and paste its URL.'],
+  fields:[['audience','Google Cloud project number','text'],['space','Space id (the part after spaces/)','text'],['webhook','Space webhook URL','password',1]]},
+ slack:{name:'Slack',help:['At api.slack.com/apps, create an app. Bot scopes: app_mentions:read, chat:write, users:read, users:read.email, im:history.','Under Event Subscriptions, set the request URL to https://YOUR-HOST/slack/events and subscribe to app_mention and message.im. Install the app to the workspace.','Paste the signing secret (Basic Information) and the bot token (OAuth and Permissions).'],
+  fields:[['signing','Signing secret','password',1,'FACTORY_SLACK_SIGNING_SECRET'],['bot','Bot token (xoxb-…)','password',1,'FACTORY_SLACK_BOT_TOKEN'],['channel','Channel id for scheduled posts (optional)','text']]},
+ teams:{name:'Microsoft Teams',help:['In Azure, create an Azure Bot (single tenant). Set its messaging endpoint to https://YOUR-HOST/api/messages and add the Teams channel.','Create a client secret on its app registration, then paste the app id, tenant id and secret below.','Upload the app to Teams and add it to your team.'],
+  fields:[['app_id','Microsoft app id','text'],['tenant_id','Tenant id','text'],['password','Client secret','password',1,'FACTORY_TEAMS_APP_PASSWORD'],['conversation','Conversation id for scheduled posts (optional)','text']]}};
+let plat='gchat',nrepo=0,last=null;
+function tabs(){$('tabs').innerHTML=Object.keys(PLAT).map(k=>`<button aria-pressed="${k==plat}" onclick="plat='${k}';tabs()">${PLAT[k].name}</button>`).join('');
+ const P=PLAT[plat];$('chat-fields').innerHTML='<ol class="steps">'+P.help.map(h=>'<li>'+esc(h)+'</li>').join('')+'</ol><div class="grid2">'+P.fields.map(f=>`<div><label for="f-${f[0]}">${esc(f[1])}</label><input id="f-${f[0]}" type="${f[2]}" autocomplete="off"></div>`).join('')+'<div><label for="f-port">Port to listen on</label><input id="f-port" value="8080" inputmode="numeric"></div></div>'}
+function addRepo(){const i=nrepo++;$('repos').insertAdjacentHTML('beforeend',`<div class="repo" id="r${i}"><div class="grid2"><div><label for="rp${i}">Folder of the repository</label><input id="rp${i}" class="rp" placeholder="/Users/you/code/api"></div><div><label for="rn${i}">Name</label><input id="rn${i}" class="rn" placeholder="api"></div></div><label for="rd${i}">What it is, in one line</label><input id="rd${i}" class="rd" placeholder="The users and billing API"><label for="rt${i}">Test command (optional)</label><input id="rt${i}" class="rt" placeholder="pytest -q"></div>`)}
+function show(id,job){const p=$('log-'+id);if(job&&job.lines.length){p.hidden=false;p.textContent=job.lines.join('\n');p.scrollTop=1e9}}
+function badge(el,ok,yes,no){el.className='state '+(ok?'ok':'');el.innerHTML=(ok?ic('ok')+' ':'')+esc(ok?yes:no)}
+function rail(s){const reposOk=[...document.querySelectorAll('.rp')].some(e=>e.value.trim()),
+ d={1:s.checks.every(c=>c.ok),2:s.claude,3:!!$('people').value.trim()&&reposOk,4:[...document.querySelectorAll('#chat-fields input[type=text],#chat-fields input[type=password]')].some(e=>e.value.trim()),5:!!(s.jobs.factory&&s.jobs.factory.running)};
+ const cur=Object.keys(d).find(k=>!d[k])||5;
+ for(let k=1;k<=5;k++){const a=$('n'+k);a.className=d[k]?'done':'';a.querySelector('.dot').innerHTML=d[k]?ic('ok'):k;if(k==cur)a.setAttribute('aria-current','step');else a.removeAttribute('aria-current')}}
+async function refresh(){const s=await api('status');last=s;
+ $('checks').innerHTML=s.checks.map(c=>`<div class="chk ${c.ok?'ok':'bad'}">${ic(c.ok?'ok':'x')}<span>${esc(c.what)}</span></div>`).join('');
+ badge($('claude-state'),s.claude,'Signed in','Not signed in');
+ badge($('codex-state'),s.codex.signed_in,'Signed in',s.codex.installed?'Not signed in':'Not installed');
+ if(!s.codex.installed)$('codex-state').title='npm install -g @openai/codex';
+ $('b-codex').disabled=!s.codex.installed;
+ const cr=s.jobs.claude&&s.jobs.claude.running;$('claude-ask').hidden=!cr;$('b-claude').disabled=!!cr;
+ for(const k of ['claude','codex','sandbox','factory'])show(k,s.jobs[k]);
+ const fr=!!(s.jobs.factory&&s.jobs.factory.running);$('b-start').disabled=fr;$('b-start').textContent=fr?'Running':'Start the factory';
+ $('build').disabled=!!(s.jobs.sandbox&&s.jobs.sandbox.running);
+ if(!window.loaded){window.loaded=1;addRepo()}
+ rail(s)}
+async function login(w){const r=await api('login',{who:w});if(!r.ok)$('msg').innerHTML=note(false,r.error);refresh()}
+async function act(p,_j){const r=await api(p,{});$('msg').innerHTML=r.ok?'':note(false,r.error);refresh()}
+async function sendIn(j,i){await api('input',{job:j,text:$(i).value});$(i).value=''}
+async function paste(){const r=await api('paste-token',{token:$('tok').value});$('tok').value='';$('msg').innerHTML=note(r.ok,r.ok?'Token saved on this machine.':r.error);refresh()}
+async function save(){
+ const repos=[...document.querySelectorAll('.repo')].map(r=>({path:r.querySelector('.rp').value,name:r.querySelector('.rn').value,description:r.querySelector('.rd').value,test_command:r.querySelector('.rt').value})).filter(r=>r.path.trim());
+ const P=PLAT[plat],chat={port:$('f-port').value},secrets={};
+ for(const f of P.fields){const v=$('f-'+f[0]).value;if(f[3])secrets[f[4]||f[0]]=v;else chat[f[0]]=v}
+ const r=await api('save',{answers:{triggerers:$('people').value,repos,platform:plat,chat,reviewer:$('reviewer-codex').checked?'codex':'claude',retro:$('retro').checked},secrets});
+ $('msg').innerHTML=note(r.ok,r.ok?`Saved to ${r.path}. Start the factory when you are ready.`:r.error)}
+document.addEventListener('input',()=>last&&rail(last));
+tabs();refresh();setInterval(refresh,2000);
+</script></body></html>

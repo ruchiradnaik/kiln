@@ -4,9 +4,12 @@ are configuration (see OPEN_QUESTIONS.md), so no platform is special-cased in co
 
 from __future__ import annotations
 
+import json
+import re
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Protocol
 
 from .actors import Actor, from_login
@@ -73,6 +76,47 @@ class McpChatAdapter:
     def history(self, channel: str, thread: str) -> list[Message]:
         rows = self._call(self._tools["history"], {"channel": channel, "thread": thread}) or []
         return [Message(self.platform, channel, thread, r["user"], r["text"], bool(r.get("bot"))) for r in rows]
+
+
+class LoggedAdapter:
+    """Chat platforms rarely let a bot read a thread back, so every message the factory sees or posts is kept in a local thread log.
+    A platform adapter inherits this and only adds `post`."""
+
+    platform = ""
+
+    def __init__(self, log_dir: str | Path):
+        self.log_dir = Path(log_dir)
+
+    def _log(self, channel: str, thread: str) -> Path:
+        return self.log_dir / (re.sub(r"[^\w-]", "_", f"{channel}-{thread}") + ".jsonl")
+
+    def record(self, m: Message) -> None:
+        self.log_dir.mkdir(parents=True, exist_ok=True)
+        with open(self._log(m.channel, m.thread), "a") as f:
+            f.write(json.dumps({"user": m.user, "text": m.text, "bot": m.user_is_bot}) + "\n")
+
+    def history(self, channel: str, thread: str) -> list[Message]:
+        try:
+            rows = [json.loads(x) for x in self._log(channel, thread).read_text().splitlines() if x]
+        except FileNotFoundError:
+            return []
+        return [Message(self.platform, channel, thread, r["user"], r["text"], r["bot"]) for r in rows]
+
+
+@dataclass
+class Platform:
+    """One chat platform, ready to run: where it listens, how a request is verified and read, and how the factory posts back. Google
+    Chat, Slack and Teams each build one of these (`platforms.build`); nothing else in the factory knows which one it is."""
+
+    name: str
+    path: str  # the URL path the platform calls
+    adapter: ChatAdapter  # also has `record`
+    http: Callable[
+        [dict, bytes], tuple[int, bytes, Message | None]
+    ]  # (lower-cased headers, body) -> (status, reply body, message)
+    ops: Callable[[str], str]  # "<channel>/<thread>" for scheduled and incident posts named `x`, or "" when none is configured
+    port: int = 8080
+    host: str = "127.0.0.1"
 
 
 class ThreadNotifier:

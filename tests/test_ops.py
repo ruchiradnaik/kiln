@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from test_pipeline import agents, run
@@ -179,7 +180,26 @@ def test_tick_watches_pull_requests_and_starts_due_schedules_once(deps, tmp_path
 
     pl = Pipeline(deps)
     c = deps.cfg.__class__(**{**deps.cfg.__dict__, "schedules": (config.Schedule("maintain", 24, "Remove one unused helper."),)})
-    out = wiring.tick(c, deps.store, deps.audit, lambda name: pl, now=lambda: 2_000_000.0, run=lambda a, cwd: (1, ""))
+    out = wiring.tick(
+        c,
+        SimpleNamespace(ops=lambda n: ""),
+        deps.store,
+        deps.audit,
+        lambda name: pl,
+        now=lambda: 2_000_000.0,
+        run=lambda a, cwd: (1, ""),
+    )
     assert out == ["started schedule maintain"]
     assert any(t.trigger["key"].startswith("schedule:maintain:") for t in deps.store.all())
-    assert wiring.tick(c, deps.store, deps.audit, lambda name: pl, now=lambda: 2_000_100.0, run=lambda a, cwd: (1, "")) == []
+    assert (
+        wiring.tick(
+            c,
+            SimpleNamespace(ops=lambda n: ""),
+            deps.store,
+            deps.audit,
+            lambda name: pl,
+            now=lambda: 2_000_100.0,
+            run=lambda a, cwd: (1, ""),
+        )
+        == []
+    )

@@ -17,7 +17,7 @@ factory = "softwarefactory.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-"softwarefactory" = ["skills/*/SKILL.md", "bench/*.json"]
+"softwarefactory" = ["skills/*/SKILL.md", "bench/*.json", "setup.html"]
 "softwarefactory.sandbox" = ["templates/*"]
 
 [tool.pytest.ini_options]

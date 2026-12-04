@@ -28,4 +28,5 @@ instruction the model usually follows, not an enforcement, so none of these rest
   and the task passes the same gate, checks and review as any other. Infra, design and contract decisions stay with humans.
 - **A chat answer cannot lift a hard stop.** An answer to a question starts a new task from the original request plus the answer; triage and the
   gate run again from scratch, and escalations from the gate are not resumable by chat at all.
-- **Requests to the Google Chat endpoint are verified** (RS256 signature, issuer, audience, expiry) before anything is read.
+- **Requests to the chat endpoint are verified** before anything is read: Google Chat and Teams by RS256 JWT (signature, issuer, audience, expiry), Slack by HMAC signature with a five-minute window.
+- **The setup page is local only**: it binds 127.0.0.1, checks the Host header and requires a random per-run token on every call.
