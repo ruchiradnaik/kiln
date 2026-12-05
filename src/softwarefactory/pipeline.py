@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -85,14 +86,16 @@ class _Audited:
     def __init__(self, agent: AgentRunner, audit: AuditLog, task_id: str, role: str):
         self.agent, self.audit, self.task_id, self.role = agent, audit, task_id, role
 
-    def run(self, prompt, *, allowed_tools, timeout_s, max_cost_usd, cwd):
+    def run(self, prompt, *, allowed_tools, timeout_s, max_cost_usd, cwd, **extra):
         session = uuid.uuid4().hex[:8]
         self.audit.append(
             "agent.start", self.task_id, FACTORY, role=self.role, session=session, cwd=cwd, tools=list(allowed_tools)
         )
         before = len(getattr(self.agent, "sessions", []))
         try:
-            return self.agent.run(prompt, allowed_tools=allowed_tools, timeout_s=timeout_s, max_cost_usd=max_cost_usd, cwd=cwd)
+            return self.agent.run(
+                prompt, allowed_tools=allowed_tools, timeout_s=timeout_s, max_cost_usd=max_cost_usd, cwd=cwd, **extra
+            )
         finally:
             spent = sum(x.get("cost_usd", 0) for x in getattr(self.agent, "sessions", [])[before:])
             self.audit.append("agent.end", self.task_id, FACTORY, cost_usd=spent, role=self.role, session=session)
@@ -318,10 +321,14 @@ class Pipeline:
             self.d.store.transition(task, State.CLAIMED, FACTORY, branch=task.branch)
         return task
 
-    def chat(self, task: Task, prompt: str) -> str:
-        return self._call(
-            task, "chat", prompt, (*EDIT, "Skill"), task.worktree, 2.0
-        )  # Skill: the mounted skills (sandbox/runner.py)
+    def chat(self, task: Task, prompt: str, resume: str = "") -> tuple[str, str]:
+        """(reply, session id). Sessions live in the state dir per task, so `resume` continues the conversation's Claude Code session."""
+        agent = self.d.agents("chat")
+        out = _Audited(agent, self.d.audit, task.id, "chat").run(
+            prompt, allowed_tools=(*EDIT, "Skill"), timeout_s=1800, max_cost_usd=2.0, cwd=task.worktree,  # Skill: sandbox/runner.py
+            sessions=self.d.cfg.state_dir / "sessions" / task.id, resume=resume,
+        )  # fmt: skip
+        return out, getattr(agent, "session_id", "")
 
     def ship(self, task: Task, title: str) -> Task:
         """The same gate, checks and blind review as a pipeline build; blocking findings go back to the chat, not into a loop."""
@@ -369,4 +376,5 @@ class Pipeline:
         self.d.store.transition(t, State.MERGED, actor)
         self.d.claims.release(t.id)
         self.d.worktrees.remove(t.id)
+        shutil.rmtree(self.d.cfg.state_dir / "sessions" / t.id, ignore_errors=True)  # a chat task's Claude Code sessions
         return t

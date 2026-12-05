@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -31,7 +32,9 @@ from .triggers import APPROVE_WORDS, Trigger, may_trigger, parse_command
 MAX_ROUNDS_PER_THREAD = 6  # answers a thread may feed back into one request before a person restates it
 READ_ONLY = ("Read", "Grep", "Glob")
 HELP = "Talk to `@factory` in plain words: it is Claude Code in your repo. Ask it to open a PR when a change is ready. `@factory twin on` opts your twin in."
-CHAT_TURNS = 40  # the last messages of a conversation Claude Code sees each turn
+CHAT_TURNS = 40  # the last messages of a conversation a fresh Claude Code session is given
+IDLE_S = 24 * 3600  # a conversation quiet this long starts a fresh session next time (its worktree and changes stay)
+NEW = re.compile(r"^\s*new\s*:\s*", re.I)  # `@factory new: ...` starts over: new worktree, new session
 
 
 @dataclass
@@ -47,6 +50,8 @@ class Convo:
     proposal: str = ""
     transcript: list[str] = field(default_factory=list)
     task: str = ""  # chat: the task whose worktree this conversation edits
+    session: str = ""  # chat: the Claude Code session to resume
+    last: float = 0.0  # chat: when the conversation last ran
 
 
 class Service:
@@ -60,9 +65,10 @@ class Service:
         twins: twinmod.TwinStore,
         twin_agent: Callable[[], AgentRunner],
         make_profile: Callable[[str, str], twinmod.TwinProfile],
+        clock: Callable[[], float] = time.time,
     ):
         self.cfg, self.adapter, self.pipeline_for, self.store, self.audit = cfg, adapter, pipeline_for, store, audit
-        self.twins, self.twin_agent, self.make_profile = twins, twin_agent, make_profile
+        self.twins, self.twin_agent, self.make_profile, self.clock = twins, twin_agent, make_profile, clock
 
     # ---- persistence of the pre-task conversation
     def _convo_path(self, key: str) -> Path:
@@ -221,17 +227,24 @@ class Service:
 
     # ---- direct chat with Claude Code
     def _talk(self, msg: Message, key: str, text: str, say, convo: Convo | None) -> None:
+        """One conversation = one worktree = one Claude Code session, resumed message after message. A fresh session: the first message,
+        after a PR or a hard stop (a new worktree too), after a day of quiet, or `new:` (a new worktree too). Naming another repo moves
+        the conversation to a worktree of that repo."""
+        fresh = bool(NEW.match(text))
+        text = NEW.sub("", text)
         convo = convo or Convo(key, msg.user, text, phase="chat")
+        named = route(text, self.cfg) if len(self.cfg.registry()) > 1 else None
+        if named and convo.repo and named != convo.repo:
+            fresh = True
+        convo.repo = named or convo.repo or route(text, self.cfg) or ""
         if not convo.repo:
-            convo.repo = route(text, self.cfg) or ""
-            if not convo.repo:
-                self._save(convo)
-                return say(question(self.cfg))
+            self._save(convo)
+            return say(question(self.cfg))
         pipe = self.pipeline_for(convo.repo)
         task = self.store.get(convo.task) if convo.task else None
-        if (
-            task is None or task.state is not State.CLAIMED
-        ):  # a PR went out or a hard stop ended it: the next change is a new task
+        if fresh and task and task.state is State.CLAIMED:
+            self.store.transition(task, State.CLOSED, from_login(msg.user), replaced=True)  # its worktree stays on disk
+        if fresh or task is None or task.repo != convo.repo or self.store.get(task.id).state is not State.CLAIMED:
             convo.replies += 1
             trigger = Trigger(
                 "chat", f"{key}~{convo.replies}", text, from_login(msg.user), f"{msg.channel}/{msg.thread}", convo.repo
@@ -239,16 +252,25 @@ class Service:
             task = pipe.open_chat(trigger)
             if task is None:
                 return say("You are not on the list of people who can start work here.")
-            convo.task = task.id
+            convo.task, convo.session = task.id, ""
+        now = self.clock()
+        if convo.last and now - convo.last > IDLE_S:
+            convo.session = ""
         self._save(convo)
-        lines = [f"{m.user}: {m.text}" for m in self.adapter.history(msg.channel, msg.thread)][-CHAT_TURNS:]
-        if not lines or not lines[-1].endswith(text):
-            lines.append(f"{msg.user}: {text}")
-        prompt = f"{_skill('chat')}\n\n## Repository: {convo.repo}\n\n## Conversation\n{wrap_untrusted(chr(10).join(lines))}"
+        prompt = wrap_untrusted(f"{msg.user}: {text}")  # a resumed session already has the skill and the conversation
         try:
-            out = pipe.chat(task, prompt).strip()
-        except Exception as exc:  # noqa: BLE001 - say why in the chat; the conversation carries on with the next message
-            return say(f"Claude Code could not answer: {type(exc).__name__}: {str(exc)[:300]}")
+            if not convo.session:
+                raise LookupError("no session yet")
+            out, sid = pipe.chat(task, prompt, convo.session)
+        except LookupError:
+            out, sid = self._fresh(pipe, task, convo, msg, text, say, fresh)
+        except Exception:  # noqa: BLE001 - a session that cannot be resumed (gone, corrupt): start fresh once
+            out, sid = self._fresh(pipe, task, convo, msg, text, say, fresh)
+        if out is None:
+            return
+        convo.session, convo.last = sid, now
+        self._save(convo)
+        out = out.strip()
         body, _, last = out.rpartition("\n")
         pr = last.strip() if last.strip().startswith("OPEN_PR:") else ""
         reply = (body if pr else out).strip()
@@ -257,6 +279,18 @@ class Service:
         if pr:
             say("Running the checks and a blind review before opening the PR.")
             pipe.ship(task, pr.removeprefix("OPEN_PR:").strip())
+
+    def _fresh(self, pipe, task, convo: Convo, msg: Message, text: str, say, alone: bool) -> tuple[str | None, str]:
+        """A new session: the chat skill plus the conversation so far (just this message after `new:`)."""
+        lines = [] if alone else [f"{m.user}: {m.text}" for m in self.adapter.history(msg.channel, msg.thread)][-CHAT_TURNS:]
+        if not lines or not lines[-1].endswith(text):
+            lines.append(f"{msg.user}: {text}")
+        prompt = f"{_skill('chat')}\n\n## Repository: {convo.repo}\n\n## Conversation\n{wrap_untrusted(chr(10).join(lines))}"
+        try:
+            return pipe.chat(task, prompt)
+        except Exception as exc:  # noqa: BLE001 - say why in the chat; the conversation carries on with the next message
+            say(f"Claude Code could not answer: {type(exc).__name__}: {str(exc)[:300]}")
+            return None, ""
 
     def _resume(self, task: Task, answer: str, msg: Message, say) -> None:
         """An answer to what the factory asked becomes a new task for the same thread, from the original request plus the Q and A.

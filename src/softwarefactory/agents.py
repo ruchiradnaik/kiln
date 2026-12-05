@@ -33,8 +33,9 @@ class FakeAgent:
     def __init__(self, *answers: str | Exception):
         self.answers, self.calls = list(answers), []
 
-    def run(self, prompt, *, allowed_tools, timeout_s, max_cost_usd, cwd):
-        self.calls.append({"prompt": prompt, "tools": allowed_tools, "cwd": cwd})
+    def run(self, prompt, *, allowed_tools, timeout_s, max_cost_usd, cwd, **extra):
+        self.calls.append({"prompt": prompt, "tools": allowed_tools, "cwd": cwd, **extra})
+        self.session_id = extra.get("resume") or f"s{len(self.calls)}"
         a = self.answers.pop(0)
         if isinstance(a, Exception):
             raise a

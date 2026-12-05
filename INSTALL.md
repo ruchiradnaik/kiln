@@ -63,7 +63,10 @@ email Slack has for them; Teams identifies people by Entra object id (not email)
 ## 4. Run it
 
 In the chat, talk to `@factory` in plain words: it is Claude Code in your repo (sandboxed, in a worktree of its own per conversation). Ask
-it anything, ask it to change code, and ask it to open a PR when the change is ready: the factory runs the gate, the checks and a blind
+it anything, ask it to change code, and ask it to open a PR when the change is ready. Each conversation (a thread, or the space's main
+chat) keeps one worktree, named after the request (`.factory-state/wt/<repo>/fix-cart-shipping-3f9a`), and resumes one Claude Code
+session, so later replies are quick. A PR or a hard stop ends it; `@factory new: ...` starts over; a day of quiet starts a fresh
+session in the same worktree. When you ask for a PR, the factory runs the gate, the checks and a blind
 review first, and posts the draft PR with its merge brief. `@factory build <request>` still runs the full pipeline (triage, plan, build,
 review). **You merge the PR; the factory never does.**
 

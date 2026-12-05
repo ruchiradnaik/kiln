@@ -156,6 +156,7 @@ def run_argv(
     cmd: list[str],
     image: str = IMAGE,
     codex_home: Path | None = None,
+    sessions: Path | None = None,
 ) -> list[str]:
     """The `run` for the agent container: one mount of the workspace, read-write only for the roles that write code. A Codex login adds a
     second: a throw-away COPY of its auth file, never the real one."""
@@ -170,6 +171,8 @@ def run_argv(
                 f"{workspace}:/workspace:{'rw' if role in WRITABLE else 'ro'}",
                 *([f"{codex_home}:{CODEX_HOME_IN_SANDBOX}:rw"] if codex_home else []),
                 *([f"{SKILLS_DIR / s}:{HOME_IN_SANDBOX}/.claude/skills/{s}:ro" for s in CHAT_SKILLS] if role == "chat" else []),
+                # one conversation's Claude Code sessions, so the next message resumes instead of re-reading the repo
+                *([f"{sessions}:{HOME_IN_SANDBOX}/.claude/projects:rw"] if sessions else []),
             ),
             env={
                 **sandbox_env(f"http://{proxy_host}:{PROXY_PORT}"),
@@ -185,9 +188,9 @@ def run_argv(
     )
 
 
-def claude_command(prompt: str, allowed_tools, max_cost_usd: float, model: str | None = None) -> list[str]:
+def claude_command(prompt: str, allowed_tools, max_cost_usd: float, model: str | None = None, resume: str = "") -> list[str]:
     return [
-        "claude", "-p", "--output-format", "json", "--allowed-tools", ",".join(allowed_tools),
+        "claude", "-p", *(["--resume", resume] if resume else []), "--output-format", "json", "--allowed-tools", ",".join(allowed_tools),
         "--permission-mode", "default", "--max-budget-usd", str(max_cost_usd), *(["--model", model] if model else []),
         "--", prompt,  # after `--`: a prompt that starts with a skill's `---` header is not an option
     ]  # fmt: skip
@@ -248,6 +251,7 @@ class SandboxRunner:
             raise SandboxError(f"{agent} is only allowed for read-only roles, not {role}")  # shortcut: Claude Code writes code
         self.role, self.image, self.env, self.agent, self.model = role, image, os.environ if env is None else env, agent, model
         self._exec, self._sleep, self._which, self._engine = execute, sleep, which, engine
+        self.session_id = ""
 
     def engine(self) -> containers.Engine:
         if self._engine is None:
@@ -265,7 +269,9 @@ class SandboxRunner:
         except containers.ContainerError as exc:
             raise SandboxError(str(exc)) from None
 
-    def run(self, prompt, *, allowed_tools, timeout_s, max_cost_usd, cwd):
+    def run(self, prompt, *, allowed_tools, timeout_s, max_cost_usd, cwd, sessions: Path | None = None, resume: str = ""):
+        """`sessions`: a folder kept between runs (chat only) and `resume`: the session id to continue there. The id of the session
+        that ran is left in `self.session_id`."""
         workspace, home = Path(cwd).resolve(), Path.home().resolve()
         if not workspace.is_dir() or workspace == home or workspace in home.parents:
             raise SandboxError("the workspace must be the task worktree, not the home directory or a parent of it")
@@ -298,18 +304,28 @@ class SandboxRunner:
                 raise SandboxError(str(exc)) from None
             self._wait_for_proxy(proxy)
             cmd = (
-                claude_command(prompt, allowed_tools, max_cost_usd, self.model)
+                claude_command(prompt, allowed_tools, max_cost_usd, self.model, resume if sessions else "")
                 if self.agent == "claude"
                 else codex_command(prompt, allowed_tools, max_cost_usd, self.model)
             )
-            argv = run_argv(eng, box, net, self.role, workspace, self._proxy_ip(proxy, net), cred, cmd, self.image, auth_copy)
+            if sessions:
+                Path(sessions).mkdir(parents=True, exist_ok=True)
+            argv = run_argv(
+                eng, box, net, self.role, workspace, self._proxy_ip(proxy, net), cred, cmd, self.image, auth_copy, sessions
+            )
             try:
                 proc = self._exec(argv, capture_output=True, text=True, timeout=timeout_s, check=False, env=dict(self.env))
             except subprocess.TimeoutExpired:
                 raise SandboxError(f"timed out after {timeout_s}s") from None
             except OSError as exc:
                 raise SandboxError(f"could not start {eng.name}: {exc.strerror}") from None
-            return parse_result(proc) if self.agent == "claude" else parse_codex_result(proc)
+            if self.agent != "claude":
+                return parse_codex_result(proc)
+            try:
+                self.session_id = str(json.loads(proc.stdout).get("session_id", ""))
+            except (json.JSONDecodeError, AttributeError, TypeError):
+                self.session_id = ""
+            return parse_result(proc)
         finally:
             if auth_copy:
                 shutil.rmtree(auth_copy, ignore_errors=True)

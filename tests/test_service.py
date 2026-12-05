@@ -105,7 +105,11 @@ def test_plain_words_go_straight_to_claude_code_and_a_pr_goes_through_review(rig
     t = deps.store.get(t.id)
     assert t.pr_url and t.title == "Return 404 for a missing user" and "OPEN_PR" not in "".join(r.adapter.posts)
     assert r.adapter.posts[-3:-1] == ["Opening it.", "Running the checks and a blind review before opening the PR."]
-    assert "what does this repo do?" in chat.calls[2]["prompt"] and "<untrusted-" in chat.calls[2]["prompt"]  # history, fenced
+    first, second, third = chat.calls
+    assert "name: chat" in first["prompt"] and not first["resume"]  # the first turn starts a session with the skill
+    assert second["resume"] == third["resume"] == "s1" and "name: chat" not in second["prompt"]  # later turns resume it
+    assert "<untrusted-" in third["prompt"] and "open a PR" in third["prompt"]
+    assert first["sessions"] == deps.cfg.state_dir / "sessions" / t.id
 
 
 def test_strangers_bots_and_unaddressed_messages_start_nothing(rig, deps):
@@ -260,3 +264,28 @@ def test_a_split_with_overlapping_paths_is_refused_and_built_as_one_task(rig, de
     r.say("@factory build the whole project")
     r.say("@factory go")
     assert len(r.tasks()) == 2 and r.tasks()[-1].pr_url  # one task, not two colliding ones
+
+
+def test_a_quiet_day_starts_a_fresh_session_and_new_starts_a_fresh_worktree(rig, deps):
+    now = [1000.0]
+    r = rig()
+    r.service.clock = lambda: now[0]
+    chat = FakeAgent("a", "b", "c", "d")
+    pipe(deps, chat=chat)
+    r.say("@factory explain the carts")
+    (t,) = r.tasks()
+    assert t.id.startswith("explain-carts-") and t.worktree.endswith(t.id) and t.branch == "factory/" + t.id  # readable names
+    now[0] += 25 * 3600
+    r.say("@factory and the coupons?")
+    assert not chat.calls[1]["resume"] and "explain the carts" in chat.calls[1]["prompt"]  # fresh session, history given
+    assert chat.calls[1]["cwd"] == t.worktree  # same worktree: unfinished changes stay
+    r.say("@factory new: add a health check")
+    new = max(r.tasks(), key=lambda x: x.created)
+    assert deps.store.get(t.id).state is State.CLOSED and new.id.startswith("add-health-check-")
+    assert (
+        not chat.calls[2]["resume"]
+        and "explain the carts" not in chat.calls[2]["prompt"]
+        and chat.calls[2]["cwd"] == new.worktree
+    )
+    r.say("@factory and a test for it")
+    assert chat.calls[3]["resume"] == "s3" and chat.calls[3]["cwd"] == new.worktree

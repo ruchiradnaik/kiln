@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 import uuid
 from dataclasses import asdict, dataclass, field
@@ -66,6 +67,38 @@ class Task:
     ci: str = ""  # last CI result reported: passed | failed
 
 
+FILLER = {
+    "a",
+    "an",
+    "the",
+    "and",
+    "or",
+    "to",
+    "of",
+    "for",
+    "in",
+    "on",
+    "me",
+    "we",
+    "us",
+    "can",
+    "please",
+    "pls",
+    "factory",
+    "i",
+    "you",
+    "it",
+    "is",
+    "be",
+}
+
+
+def slug(text: str, words: int = 5) -> str:
+    """A readable id for the worktree folder and the `factory/<id>` branch: the request's first words, `fix-cart-shipping`."""
+    kept = [w for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in FILLER][:words]
+    return "-".join(kept)[:40].strip("-") or "task"
+
+
 class TaskStore:
     def __init__(self, root: str | Path, audit: AuditLog, clock=time.time):
         self.root, self.audit, self._clock = Path(root), audit, clock
@@ -93,7 +126,7 @@ class TaskStore:
             if t.trigger["key"] == trigger.key and t.state not in FINAL:
                 return t, False
         t = Task(
-            id=uuid.uuid4().hex[:10],
+            id=f"{slug(title)}-{uuid.uuid4().hex[:4]}",
             trigger={"source": trigger.source, "key": trigger.key, "actor": trigger.actor.id, "thread": trigger.thread},
             title=title[:200],
             request=trigger.text[:8000],

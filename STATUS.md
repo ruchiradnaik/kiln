@@ -28,7 +28,7 @@ to workers over HTTP. A worker can only act on the job it has leased.
 
 **Ops.** Schedules (retro and others), diagnose, release notes, a triage bench, metrics, audit verify.
 
-**Docs.** INSTALL.md, README.md, SAFETY.md, SKILLS.md, OPEN_QUESTIONS.md, CHANGELOG.md. 181 tests pass.
+**Docs.** INSTALL.md, README.md, SAFETY.md, SKILLS.md, OPEN_QUESTIONS.md, CHANGELOG.md. 185 tests pass.
 
 ## Pending
 
@@ -59,6 +59,6 @@ rate limits, a PyPI release pipeline, TLS for the coordinator (put a proxy in fr
 
 ```bash
 cd factory
-../.venv/bin/python -m pytest -q          # 181 tests
+../.venv/bin/python -m pytest -q          # 185 tests
 factory setup                              # the setup wizard (desktop window)
 ```
