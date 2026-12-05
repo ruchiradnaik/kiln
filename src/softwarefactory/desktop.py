@@ -1,23 +1,19 @@
-"""`factory setup`: the setup page, in your browser. Nothing is typed in a terminal. It checks the machine, signs you in (Claude and Codex, your own
-accounts, through their own browser logins), takes the repos, people and chat platform, writes factory.toml and the 0600 secrets file, and
-starts the factory. Served on 127.0.0.1 only; every call needs a random per-run token, so a web page you happen to visit cannot drive it.
+"""`factory setup`: the setup wizard, a desktop window on this machine (pywebview: the OS's own web view inside a native window). No web
+server, no port, no browser: the page is loaded from a string and calls Python through the web view's in-process bridge, so secrets typed
+into it go straight to the 0600 secrets file. It checks the machine, signs you in (Claude and Codex, your own accounts, through
+their own login commands), takes the repos, people and chat platform, writes factory.toml and starts the factory.
 
 Not run against the real `claude setup-token` / `codex login` yet: how they print their result is taken from their docs."""
 
 from __future__ import annotations
 
-import json
 import os
 import pty
 import re
-import secrets
 import shutil
 import subprocess
 import sys
 import threading
-import webbrowser
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from importlib import resources
 from pathlib import Path
 
 from . import config, signin, wizard
@@ -236,68 +232,120 @@ class Api:
         return {"ok": True}
 
 
-def page(token: str) -> bytes:
-    html = (resources.files("softwarefactory") / "setup.html").read_text()
-    return html.replace("__TOKEN__", token).encode()
+# What each chat platform needs: (key, label, secret, secrets-file name). Secret fields are masked and never go into factory.toml.
+PLATFORMS = {
+    "gchat": ("Google Chat", [
+        "In Google Cloud, create a Chat app with an HTTP endpoint at https://YOUR-HOST/chat (a tunnel to this machine works).",
+        "Copy the Cloud project number into the first field.",
+        "In the space, add an incoming webhook under Apps and integrations, and paste its URL.",
+    ], [("audience", "Google Cloud project number", False, None), ("space", "Space id (after spaces/)", False, None),
+        ("webhook", "Space webhook URL", True, "webhook")]),
+    "slack": ("Slack", [
+        "At api.slack.com/apps, create an app. Bot scopes: app_mentions:read, chat:write, users:read, users:read.email, im:history.",
+        "Event Subscriptions: request URL https://YOUR-HOST/slack/events, events app_mention and message.im. Install it.",
+        "Paste the signing secret (Basic Information) and the bot token (OAuth and Permissions).",
+    ], [("signing", "Signing secret", True, "FACTORY_SLACK_SIGNING_SECRET"), ("bot", "Bot token (xoxb-...)", True, "FACTORY_SLACK_BOT_TOKEN"),
+        ("channel", "Channel id for scheduled posts (optional)", False, None)]),
+    "teams": ("Microsoft Teams", [
+        "In Azure, create an Azure Bot (single tenant), messaging endpoint https://YOUR-HOST/api/messages, Teams channel on.",
+        "Create a client secret on its app registration, then paste the app id, tenant id and secret below.",
+        "Upload the app to Teams and add it to your team.",
+    ], [("app_id", "Microsoft app id", False, None), ("tenant_id", "Tenant id", False, None),
+        ("password", "Client secret", True, "FACTORY_TEAMS_APP_PASSWORD"), ("conversation", "Conversation id for scheduled posts (optional)", False, None)]),
+}  # fmt: skip
 
 
-def make_server(api: Api, port: int = 0) -> tuple[ThreadingHTTPServer, str]:
-    token = secrets.token_urlsafe(24)
-    routes = {"/api/login": api.login, "/api/paste-token": api.paste_token, "/api/input": api.job_input, "/api/build-sandbox": api.build_sandbox,
-              "/api/save": api.save, "/api/start": api.start, "/api/stop": api.stop}  # fmt: skip
+def collect(people: str, repos: list[dict], plat: str, fields: dict[str, str], port: str, codex: bool, retro: bool) -> dict:
+    """The window's fields as the body `Api.save` takes: secret fields go to `secrets`, the rest to `chat`."""
+    chat, secs = {"port": port}, {}
+    for key, _label, secret, name in PLATFORMS[plat][2]:
+        if secret:
+            secs[name] = fields.get(key, "")
+        else:
+            chat[key] = fields.get(key, "")
+    answers = {"triggerers": people, "repos": [r for r in repos if r.get("path", "").strip()], "platform": plat, "chat": chat,
+               "reviewer": "codex" if codex else "claude", "retro": retro}  # fmt: skip
+    return {"answers": answers, "secrets": secs}
 
-    class H(BaseHTTPRequestHandler):
-        def _ok(self) -> bool:  # local host name and the run's token: stops DNS-rebinding and other sites' requests
-            host = self.headers.get("Host", "")
-            return host in (f"127.0.0.1:{self.server.server_address[1]}", f"localhost:{self.server.server_address[1]}")
 
-        def _send(self, code: int, body: bytes, kind="application/json") -> None:
-            self.send_response(code)
-            self.send_header("Content-Type", kind)
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(body)
+class Bridge:
+    """What the window's page may call (pywebview exposes public methods only). Nothing here returns a secret."""
 
-        def do_GET(self):  # noqa: N802
-            if not self._ok():
-                return self._send(403, b"{}")
-            if self.path.startswith("/api/status"):
-                if self.headers.get("X-Token") != token:
-                    return self._send(403, b"{}")
-                return self._send(200, json.dumps(api.status()).encode())
-            if self.path.split("?")[0] == "/" and self.path.endswith(f"t={token}"):
-                return self._send(200, page(token), "text/html; charset=utf-8")
-            self._send(404, b"{}")
+    def __init__(self, api: Api):
+        self._api, self._window = api, None
 
-        def do_POST(self):  # noqa: N802
-            if not self._ok() or self.headers.get("X-Token") != token or self.path not in routes:
-                return self._send(403, b"{}")
-            n = min(int(self.headers.get("Content-Length") or 0), 100_000)
-            try:
-                out = routes[self.path](json.loads(self.rfile.read(n) or b"{}"))
-            except (ValueError, KeyError, TypeError) as exc:
-                out = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
-            self._send(200, json.dumps(out).encode())
+    def platforms(self) -> dict:
+        return {
+            k: {"name": n, "help": h, "fields": [{"key": f[0], "label": f[1], "secret": f[2]} for f in fs]}
+            for k, (n, h, fs) in PLATFORMS.items()
+        }
 
-        def log_message(self, *a):
-            pass
+    def status(self) -> dict:
+        return self._api.status()
 
-    server = ThreadingHTTPServer(("127.0.0.1", port), H)
-    return server, f"http://127.0.0.1:{server.server_address[1]}/?t={token}"
+    def jobs(self) -> dict:  # cheap: no machine checks, so the page can poll it
+        return {k: {"running": j.running, "code": j.code, "lines": j.lines[-60:]} for k, j in self._api.jobs.items()}
+
+    def login(self, who: str) -> dict:
+        return self._api.login({"who": who})
+
+    def send_code(self, text: str) -> dict:
+        return self._api.job_input({"job": "claude", "text": text})
+
+    def paste_token(self, token: str) -> dict:
+        return self._api.paste_token({"token": token})
+
+    def build_sandbox(self) -> dict:
+        return self._api.build_sandbox()
+
+    def save(self, b: dict) -> dict:
+        body = collect(b.get("people", ""), b.get("repos", []), b.get("platform", "gchat"), b.get("fields", {}), b.get("port", "8080"),
+                       bool(b.get("codex")), bool(b.get("retro")))  # fmt: skip
+        return self._api.save(body)
+
+    def start(self) -> dict:
+        return self._api.start()
+
+    def stop(self) -> dict:
+        return self._api.stop()
+
+    def pick_folder(self) -> str | None:
+        import webview
+
+        got = self._window.create_file_dialog(webview.FileDialog.FOLDER) if self._window else None
+        return got[0] if got else None
+
+
+def page() -> str:
+    """The page with its fonts inlined: a page loaded from a string can read no files, and nothing is fetched from the network."""
+    from base64 import b64encode
+    from importlib import resources
+
+    ui = resources.files("softwarefactory") / "setup_ui"
+    faces = "".join(
+        f'@font-face{{font-family:"{fam}";src:url(data:font/woff2;base64,{b64encode((ui / "fonts" / f).read_bytes()).decode()}) format("woff2");'
+        f"font-weight:{w};font-display:block}}"
+        for fam, f, w in (
+            ("Geist", "geist-latin.woff2", "100 900"),
+            ("Geist Mono", "geist-mono-latin.woff2", "100 900"),
+            ("Silkscreen", "silkscreen-400-latin.woff2", "400"),
+        )  # fmt: skip
+    )
+    return (ui / "index.html").read_text().replace("/*FONTS*/", faces)
 
 
 def run(cfg_path: str) -> int:
-    api = Api(cfg_path)
-    server, url = make_server(api)
-    print(
-        f"factory setup: {url}\n(opening your browser; closing this stops the setup page and any factory you started from it)",
-        flush=True,
-    )
-    webbrowser.open(url)
     try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        pass
-    api.stop()
+        import webview
+    except ImportError:
+        print("factory setup needs pywebview: pip install pywebview")
+        return 1
+    api = Api(cfg_path)
+    bridge = Bridge(api)
+    bridge._window = webview.create_window("Factory setup", html=page(), js_api=bridge, width=1180, height=800, min_size=(960, 660),
+                                           background_color="#0B191B")  # fmt: skip
+    try:
+        webview.start(private_mode=True)  # http_server stays off: html= is loaded from a string
+    finally:
+        api.stop()
     return 0

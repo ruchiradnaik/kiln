@@ -23,7 +23,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser(
         "setup",
         aliases=["init"],
-        help="open the setup page in your browser: check this machine, sign in, connect chat, write factory.toml",
+        help="open the setup wizard (a desktop window): check this machine, sign in, connect chat, write factory.toml",
     )
     sub.add_parser("serve", help="run the Google Chat endpoint, the PR watcher and the schedules")
     b = sub.add_parser("bench", help="run the recorded triage bench (zero unsafe is the bar); --live asks the real triage skill")
@@ -41,9 +41,9 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("files", nargs="+")
     a = p.parse_args(argv)
     if a.cmd in ("setup", "init"):
-        from . import webui
+        from . import desktop
 
-        return webui.run(a.config)
+        return desktop.run(a.config)
     if a.cmd == "sandbox-build":
         from .sandbox import runner
 

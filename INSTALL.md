@@ -8,40 +8,42 @@ The factory is a Python package you run yourself, for one developer or a whole t
 local Docker sandbox, and the only services it talks to are your git host, your chat platform (Google Chat, Slack or Microsoft Teams), and the model APIs.
 
 **Status:** nothing here has been run end to end against a live chat app, Codex or OrbStack yet. The steps follow each product's docs;
-where a step is a guess it says so. If one fails, the setup page and `factory doctor` say what.
+where a step is a guess it says so. If one fails, the setup wizard and `factory doctor` say what.
 
 ## 1. What you need
 
 | Need | Check |
 |---|---|
-| Python 3.13+ and git | `python3 --version`, `git --version` |
+| Python 3.13+ and git | `python3 --version`, `git --version`. `pip install` also brings pywebview, which draws the setup window |
 | GitHub access for pushing and opening PRs | `gh auth login` once |
-| OrbStack (macOS) or Docker, running | the setup page checks it and builds the sandbox image for you |
+| OrbStack (macOS) or Docker, running | the setup wizard checks it and builds the sandbox image for you |
 | Claude Code installed | `npm install -g @anthropic-ai/claude-code` |
 | Codex installed (recommended: a second model reviews) | `npm install -g @openai/codex`. No Codex? Claude reviews instead |
 | A chat platform | Google Chat, Slack or Microsoft Teams, and rights to create an app there |
 
-## 2. Install and open the setup page
+## 2. Install and open the setup wizard
 
 ```bash
 pip install "git+https://github.com/ruchiradnaik/self-maintaining-apis#subdirectory=factory"
 factory setup
 ```
 
-`factory setup` opens a page in your browser. Everything else happens there; you type nothing more in a terminal:
+`factory setup` opens the setup wizard, a desktop window on this machine (pywebview: the system's own web view inside a native window, with
+no server, no open port and nothing loaded from the network). Everything else happens there; you type nothing more in a
+terminal, and no credential is typed into a browser page of ours:
 
 1. **This machine:** git, GitHub, sandbox. One button builds the sandbox image.
 2. **Sign in:** *Sign in with Claude* and *Sign in with ChatGPT* open each product's own browser login. The factory captures the
    result and saves it on this machine in `.factory-state/sign-in.env` (mode 0600, ignored by git). Nobody copies a token. Why a saved login
    at all: agents run in a container, which cannot read your Mac's keychain, so the login has to be handed in. If the sign-in does not
-   work, the page has a paste box as a fallback.
+   work, the window has a masked paste box as a fallback.
 3. **People and repositories:** who may start work, which repos the factory knows, whether Codex reviews, a weekly retro.
-4. **Chat:** pick Google Chat, Slack or Teams. The page shows the steps for that platform next to the fields. Secrets (webhook URL, signing
+4. **Chat:** pick Google Chat, Slack or Teams. The window shows the steps for that platform next to the fields; secret fields are masked. Secrets (webhook URL, signing
    secret, bot token, app password) go to the same 0600 file, never into `factory.toml`.
-5. **Save and start:** writes `factory.toml` and starts the factory. The page closes the factory when you close it; to keep it running
+5. **Save and start:** writes `factory.toml` and starts the factory. Closing the window stops the factory; to keep it running
    use the service manager below.
 
-The page listens on `127.0.0.1` only and every call carries a random per-run token. Everything it writes is also a plain key you can edit:
+The wizard runs no web server and opens no port. Everything it writes is also a plain key you can edit:
 see [factory.example.toml](factory.example.toml).
 
 ## 3. The chat app (the steps the page shows)

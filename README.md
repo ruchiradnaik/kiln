@@ -24,7 +24,7 @@ chat  @factory build X ─▶ triage skill ─▶ hard gate (code) ─▶ plan �
 | `gchat.py`, `slack.py`, `teams.py` | The three chat connectors: verified inbound requests, thread-true posts, thread log |
 | `github.py` | The draft-PR publisher (`gh`) and the watcher: CI, human pushes, merge and close |
 | `schedule.py`, `release.py`, `diagnose.py`, `bench.py` | Scheduled upkeep and the weekly retro, release notes, the audit timeline of a task, the triage bench |
-| `webui.py`, `setup.html`, `wizard.py` | `factory setup`: the browser setup page (machine checks, sign-in, repos, chat), and the `factory.toml` it writes |
+| `desktop.py`, `setup_ui/`, `wizard.py` | `factory setup`: the desktop setup wizard (machine checks, sign-in, repos, chat), and the `factory.toml` it writes |
 | `wiring.py` | The production assembly (`factory serve`): sandbox, GitHub, the chat platform, schedules |
 | `tasks.py`, `claims.py`, `worktrees.py` | Task state machine, file-level claims, one git worktree per task |
 | `skills/*/SKILL.md` (in the package) | Skills per stage: triage, clarify, spec, decompose, plan, implement (+ debug, verify, incident, maintain), review, rework, twin, retro, diagnose, and the `using-factory` index. See [SKILLS.md](SKILLS.md) |
@@ -38,7 +38,7 @@ chat  @factory build X ─▶ triage skill ─▶ hard gate (code) ─▶ plan �
 
 ## Run it
 
-Installing it as a user: see [INSTALL.md](INSTALL.md) (`pip install`, `factory setup` in the browser, the chat app). From a clone:
+Installing it as a user: see [INSTALL.md](INSTALL.md) (`pip install`, `factory setup` desktop wizard, the chat app). From a clone:
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r factory/requirements-dev.txt -e factory

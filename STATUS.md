@@ -19,8 +19,8 @@ Requests are verified (RS256 JWT for Google Chat and Teams, HMAC for Slack). Rep
 **Conversation layer.** `@factory build`, `go`, `twin on|off`. Repo routing by name. Opt-in twins that discuss and then build after the person
 says `go`. Answers resume a task.
 
-**Setup page.** `factory setup` opens a local browser page: machine checks, sandbox build, Claude and Codex sign-in, people and repos, chat
-platform with steps, save, start. No terminal questions. Local only, with a per-run token.
+**Setup wizard.** `factory setup` opens a desktop window (pywebview, page and fonts bundled, no server or port): machine checks, sandbox build, Claude and Codex sign-in, people and
+repos, chat platform with steps, save, start. No terminal questions, no browser page, no port opened. Secret fields are masked.
 
 **Coordinator API (slice 1 of the team split).** Shared task store, per-repo file claims, one audit chain and a job queue with leases, served
 to workers over HTTP. A worker can only act on the job it has leased.
@@ -48,7 +48,7 @@ rate limits, a PyPI release pipeline, TLS for the coordinator (put a proxy in fr
 ## Never run live
 
 - A full task with a real Claude login (needs you to sign in on your machine).
-- `claude setup-token` and `codex login` as driven by the setup page (how they print and prompt is from their docs). The Codex login on this
+- `claude setup-token` and `codex login` as driven by the setup wizard (how they print and prompt is from their docs). The Codex login on this
   machine is stale.
 - The Google Chat event shape and webhook, Slack and Teams against real apps.
 - The Codex flags and hosts, the skills against a real model.
@@ -58,6 +58,6 @@ rate limits, a PyPI release pipeline, TLS for the coordinator (put a proxy in fr
 
 ```bash
 cd factory
-../.venv/bin/python -m pytest -q          # 173 tests
-factory setup                              # the setup page in your browser
+../.venv/bin/python -m pytest -q          # 175 tests
+factory setup                              # the setup wizard (desktop window)
 ```

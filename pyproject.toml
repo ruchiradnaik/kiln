@@ -8,7 +8,7 @@ version = "0.1.0.dev0"
 description = "A chat-native software factory: digital twins discuss, one agent builds in a worktree, code-run checks and a blind reviewer gate every PR, a human merges."
 requires-python = ">=3.13"
 license = "Apache-2.0"
-dependencies = []  # stdlib only
+dependencies = ["pywebview>=6"]  # the setup window only; the factory itself is stdlib only
 
 [project.scripts]
 factory = "softwarefactory.cli:main"
@@ -17,7 +17,7 @@ factory = "softwarefactory.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-"softwarefactory" = ["skills/*/SKILL.md", "bench/*.json", "setup.html"]
+"softwarefactory" = ["skills/*/SKILL.md", "bench/*.json", "setup_ui/index.html", "setup_ui/fonts/*.woff2"]
 "softwarefactory.sandbox" = ["templates/*"]
 
 [tool.pytest.ini_options]

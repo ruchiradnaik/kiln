@@ -1,5 +1,5 @@
 """What the setup UI needs from the machine and the config: `checks` (what is installed and signed in) and `render` (the factory.toml text for
-a set of answers). The questions themselves are asked in the browser (webui.py); there is no terminal Q&A."""
+a set of answers). The questions themselves are asked in the desktop wizard window (desktop.py); there is no terminal Q&A and no browser page."""
 
 from __future__ import annotations
 

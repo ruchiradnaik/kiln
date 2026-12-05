@@ -1,12 +1,9 @@
-"""The setup page's backend: the same Api the browser calls, with the commands faked."""
+"""The desktop setup wizard's backend (the Api the window calls), with the commands faked."""
 
 import json
-import urllib.error
-import urllib.request
+import re
 
-import pytest
-
-from softwarefactory import config, signin, webui, wizard
+from softwarefactory import config, desktop, signin, wizard
 
 
 class FakeJob:
@@ -19,7 +16,7 @@ class FakeJob:
 def api(tmp_path, **kw):
     (tmp_path / "repo" / ".git").mkdir(parents=True)
     kw.setdefault("env", {"CODEX_HOME": str(tmp_path / "nocodex")})
-    return webui.Api(
+    return desktop.Api(
         tmp_path / "factory.toml",
         which=lambda n: f"/bin/{n}",
         execute=lambda *a, **k: type("R", (), {"returncode": 0, "stdout": ""})(),
@@ -77,21 +74,30 @@ def test_bad_answers_write_nothing(tmp_path):
     assert a.start()["error"] == "save the settings first"
 
 
-def test_the_server_needs_the_run_token_and_a_local_host_name(tmp_path):
-    import threading
+def test_window_fields_split_into_config_and_secrets(tmp_path):
+    body = desktop.collect("a@x.io", [{"path": str(tmp_path / "repo"), "name": "api"}, {"path": " "}], "slack",
+                           {"signing": "s3", "bot": "xoxb-1", "channel": "C1"}, "9000", True, False)  # fmt: skip
+    assert body["secrets"] == {"FACTORY_SLACK_SIGNING_SECRET": "s3", "FACTORY_SLACK_BOT_TOKEN": "xoxb-1"}
+    assert body["answers"]["chat"] == {"port": "9000", "channel": "C1"} and len(body["answers"]["repos"]) == 1
+    r = api(tmp_path).save(body)
+    assert r["ok"], r
+    assert "xoxb" not in (tmp_path / "factory.toml").read_text()
 
-    server, url = webui.make_server(api(tmp_path))
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    base, token = url.split("/?t=")
-    try:
-        assert b"Factory setup" in urllib.request.urlopen(url).read()
-        for req in (urllib.request.Request(base + "/"), urllib.request.Request(base + "/api/status"),
-                    urllib.request.Request(base + "/api/start", b"{}", {"X-Token": "wrong"}),
-                    urllib.request.Request(base + "/api/status", headers={"X-Token": token, "Host": "evil.example"})):  # fmt: skip
-            with pytest.raises(urllib.error.HTTPError) as e:
-                urllib.request.urlopen(req)
-            assert e.value.code in (403, 404)
-        s = json.load(urllib.request.urlopen(urllib.request.Request(base + "/api/status", headers={"X-Token": token})))
-        assert s["config_exists"] is False and "checks" in s
-    finally:
-        server.shutdown()
+
+def test_setup_has_no_web_server_and_loads_nothing_from_the_network():
+    src = open(desktop.__file__).read()
+    assert "http.server" not in src and "webbrowser" not in src and "socket" not in src
+    html = desktop.page()
+    assert "/*FONTS*/" not in html and html.count("data:font/woff2;base64,") == 3
+    assert not re.search(r"(src|href)=[\"']?https?:", html)  # no script, style or font from anywhere
+
+
+def test_the_bridge_saves_and_never_hands_a_secret_back(tmp_path):
+    b = desktop.Bridge(api(tmp_path))
+    assert set(b.platforms()) == {"gchat", "slack", "teams"}
+    assert [f["key"] for f in b.platforms()["teams"]["fields"] if f["secret"]] == ["password"]
+    r = b.save({"people": "a@x.io", "repos": [{"path": str(tmp_path / "repo"), "name": "api"}], "platform": "teams",
+                "fields": {"app_id": "a", "tenant_id": "t", "password": "hunter2"}, "port": "9000"})  # fmt: skip
+    assert r["ok"], r
+    assert signin.saved(b._api.state_dir) == ["FACTORY_TEAMS_APP_PASSWORD"]
+    assert "hunter2" not in json.dumps([b.status(), b.jobs(), b.platforms()]) + (tmp_path / "factory.toml").read_text()

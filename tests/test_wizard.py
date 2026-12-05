@@ -1,4 +1,4 @@
-"""`render` (the factory.toml text) and `checks`; the questions are asked in the browser (test_webui.py)."""
+"""`render` (the factory.toml text) and `checks`; the questions are asked in the desktop wizard (test_desktop.py)."""
 
 from softwarefactory import config, signin, wizard
 

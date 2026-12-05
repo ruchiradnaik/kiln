@@ -29,4 +29,5 @@ instruction the model usually follows, not an enforcement, so none of these rest
 - **A chat answer cannot lift a hard stop.** An answer to a question starts a new task from the original request plus the answer; triage and the
   gate run again from scratch, and escalations from the gate are not resumable by chat at all.
 - **Requests to the chat endpoint are verified** before anything is read: Google Chat and Teams by RS256 JWT (signature, issuer, audience, expiry), Slack by HMAC signature with a five-minute window.
-- **The setup page is local only**: it binds 127.0.0.1, checks the Host header and requires a random per-run token on every call.
+- **Setup is a desktop window, not a web page**: `factory setup` runs no server and opens no port, so credentials are never typed into a
+  browser page and no other process or site can reach the setup.
