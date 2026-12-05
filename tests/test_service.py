@@ -19,13 +19,14 @@ class Adapter:
     platform = "gchat"
 
     def __init__(self):
-        self.posts = []
+        self.posts, self.log = [], []
 
     def post(self, channel, thread, text):
         self.posts.append(text)
+        self.log.append(Message("gchat", channel, thread, "factory", text, True))
 
-    def history(self, channel, thread):
-        return []
+    def history(self, channel, thread):  # like the real thread log: what people said and what the factory posted
+        return [m for m in self.log if (m.channel, m.thread) == (channel, thread)]
 
 
 def feature(*paths):
@@ -56,6 +57,7 @@ class Rig:
         )  # fmt: skip
 
     def say(self, text, **kw):
+        self.adapter.log.append(msg(text, **kw))
         self.service.handle(msg(text, **kw))
         return self.adapter.posts[-1] if self.adapter.posts else ""
 
@@ -78,6 +80,32 @@ def test_without_a_twin_a_build_request_starts_the_task_in_its_thread(rig, deps)
     r.say("@factory build fix the 500 on GET /users/{id}")
     (t,) = r.tasks()
     assert t.pr_url and t.trigger["thread"] == "C1/t1" and t.trigger["key"] == "gchat:C1:t1" and t.repo == "default"
+
+
+def test_plain_words_go_straight_to_claude_code_and_a_pr_goes_through_review(rig, deps):
+    r = rig()
+    edit = IMPL()
+    chat = FakeAgent(
+        "selfheal-demo is a FastAPI app; `app/users.py:3` returns 500 for a missing id.",
+        lambda cwd: (edit(cwd), "Fixed, with a test.")[1],
+        "Opening it.\nOPEN_PR: Return 404 for a missing user",
+    )
+    pipe(deps, chat=chat)
+    assert "FastAPI" in r.say("@factory what does this repo do?")  # no command: Claude Code answers in the chat
+    (t,) = r.tasks()
+    assert (
+        t.state is State.CLAIMED
+        and chat.calls[0]["tools"] == ("Read", "Grep", "Glob", "Edit", "Write", "Skill")
+        and chat.calls[0]["cwd"] == t.worktree
+    )
+    assert (
+        r.say("@factory fix it") == "Fixed, with a test." and chat.calls[1]["cwd"] == t.worktree
+    )  # same worktree, same conversation
+    r.say("@factory open a PR")
+    t = deps.store.get(t.id)
+    assert t.pr_url and t.title == "Return 404 for a missing user" and "OPEN_PR" not in "".join(r.adapter.posts)
+    assert r.adapter.posts[-3:-1] == ["Opening it.", "Running the checks and a blind review before opening the PR."]
+    assert "what does this repo do?" in chat.calls[2]["prompt"] and "<untrusted-" in chat.calls[2]["prompt"]  # history, fenced
 
 
 def test_strangers_bots_and_unaddressed_messages_start_nothing(rig, deps):
@@ -180,8 +208,9 @@ def test_hard_stops_are_never_resumable_by_chat(rig, deps):
     r.say("@factory build round refunds down")
     (t,) = r.tasks()
     assert t.state is State.ESCALATED and t.awaiting == ""
-    assert "Say `@factory build" in r.say("@factory yes please, I approve")  # nothing is waiting for an answer
-    assert len(r.tasks()) == 1
+    pipe(deps, chat=FakeAgent("ok"))
+    r.say("@factory yes please, I approve")  # nothing is waiting for an answer: it is just chat
+    assert r.tasks()[0].state is State.ESCALATED and not any(t.pr_url for t in r.tasks())
 
 
 def test_a_spec_is_approved_in_chat_and_a_big_feature_splits_into_independent_tasks(rig, deps):

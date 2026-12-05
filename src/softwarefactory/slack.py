@@ -16,6 +16,7 @@ import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 
+from . import net
 from .chat import LoggedAdapter, Message
 
 API = "https://slack.com/api/"
@@ -40,7 +41,7 @@ def verify_signature(secret: str, headers: dict, body: bytes, now=time.time) -> 
 
 def _api(method: str, token: str, fields: dict) -> dict:
     req = urllib.request.Request(API + method, urllib.parse.urlencode(fields).encode(), {"Authorization": f"Bearer {token}"})
-    with urllib.request.urlopen(req, timeout=15) as r:  # noqa: S310 - fixed https URL
+    with net.urlopen(req, timeout=15) as r:  # noqa: S310 - fixed https URL
         out = json.load(r)
     if not out.get("ok"):
         raise OSError(f"slack {method}: {out.get('error', 'failed')}")

@@ -16,7 +16,8 @@ API keys: the Claude token and the Codex login. Saved in a 0600 file in the stat
 **Chat, plug and play.** Google Chat, Slack and Microsoft Teams behind one `Platform` and one inbound server, chosen by `chat_platform`.
 Requests are verified (RS256 JWT for Google Chat and Teams, HMAC for Slack). Replies go into the right thread.
 
-**Conversation layer.** `@factory build`, `go`, `twin on|off`. Repo routing by name. Opt-in twins that discuss and then build after the person
+**Conversation layer.** Plain words go straight to Claude Code in the sandbox, one worktree per conversation; asking for a PR runs the
+gate, checks and blind review, then opens a draft PR. `@factory build`, `go`, `twin on|off`. Repo routing by name. Opt-in twins that discuss and then build after the person
 says `go`. Answers resume a task.
 
 **Setup wizard.** `factory setup` opens a desktop window (pywebview, page and fonts bundled, no server or port): machine checks, sandbox build, Claude and Codex sign-in, people and
@@ -27,7 +28,7 @@ to workers over HTTP. A worker can only act on the job it has leased.
 
 **Ops.** Schedules (retro and others), diagnose, release notes, a triage bench, metrics, audit verify.
 
-**Docs.** INSTALL.md, README.md, SAFETY.md, SKILLS.md, OPEN_QUESTIONS.md, CHANGELOG.md. 173 tests pass.
+**Docs.** INSTALL.md, README.md, SAFETY.md, SKILLS.md, OPEN_QUESTIONS.md, CHANGELOG.md. 181 tests pass.
 
 ## Pending
 
@@ -58,6 +59,6 @@ rate limits, a PyPI release pipeline, TLS for the coordinator (put a proxy in fr
 
 ```bash
 cd factory
-../.venv/bin/python -m pytest -q          # 175 tests
+../.venv/bin/python -m pytest -q          # 181 tests
 factory setup                              # the setup wizard (desktop window)
 ```

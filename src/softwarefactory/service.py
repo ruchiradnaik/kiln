@@ -3,7 +3,8 @@ message. It holds no policy: who may start work is `triggers.may_trigger`, what 
 
     @factory build X       -> which repo? (asked if unclear) -> the person's twin discusses and proposes (if they opted in) -> "go" -> a task
     @factory go            -> approves the twin's proposal, or a spec the factory posted
-    any other reply        -> goes to the twin, answers the factory's questions, or names the repo
+    anything else          -> Claude Code, directly: one session per conversation in its own worktree (see `_talk`); asking it for a PR
+                              runs the same gate, checks and blind review, then opens a draft PR
     @factory twin on|off   -> the person's own opt-in; nobody else can turn a twin on for them
 """
 
@@ -29,7 +30,8 @@ from .triggers import APPROVE_WORDS, Trigger, may_trigger, parse_command
 
 MAX_ROUNDS_PER_THREAD = 6  # answers a thread may feed back into one request before a person restates it
 READ_ONLY = ("Read", "Grep", "Glob")
-HELP = "Say `@factory build <what you want>`. In a thread, reply with `@factory go` to approve. `@factory twin on` opts your twin in."
+HELP = "Talk to `@factory` in plain words: it is Claude Code in your repo. Ask it to open a PR when a change is ready. `@factory twin on` opts your twin in."
+CHAT_TURNS = 40  # the last messages of a conversation Claude Code sees each turn
 
 
 @dataclass
@@ -40,10 +42,11 @@ class Convo:
     user: str
     request: str
     repo: str = ""
-    phase: str = "repo"  # repo (asking which) | twin (discussing) | proposed (waiting for go) | running
+    phase: str = "repo"  # repo (asking which) | twin (discussing) | proposed (waiting for go) | running | chat (direct)
     replies: int = 0  # twin replies so far, capped by `twin_rounds`
     proposal: str = ""
     transcript: list[str] = field(default_factory=list)
+    task: str = ""  # chat: the task whose worktree this conversation edits
 
 
 class Service:
@@ -201,6 +204,8 @@ class Service:
 
     def _say(self, msg: Message, key: str, text: str, say) -> None:
         convo = self._load(key)
+        if convo and convo.phase == "chat":
+            return self._talk(msg, key, text, say, convo)
         if convo and convo.phase == "repo":
             convo.repo = route(text, self.cfg) or ""
             if not convo.repo:
@@ -212,7 +217,46 @@ class Service:
             return self._twin_turn(convo, say)
         if task := self._awaiting(key):
             return self._resume(task, text, msg, say)
-        say(HELP)
+        self._talk(msg, key, text, say, None)
+
+    # ---- direct chat with Claude Code
+    def _talk(self, msg: Message, key: str, text: str, say, convo: Convo | None) -> None:
+        convo = convo or Convo(key, msg.user, text, phase="chat")
+        if not convo.repo:
+            convo.repo = route(text, self.cfg) or ""
+            if not convo.repo:
+                self._save(convo)
+                return say(question(self.cfg))
+        pipe = self.pipeline_for(convo.repo)
+        task = self.store.get(convo.task) if convo.task else None
+        if (
+            task is None or task.state is not State.CLAIMED
+        ):  # a PR went out or a hard stop ended it: the next change is a new task
+            convo.replies += 1
+            trigger = Trigger(
+                "chat", f"{key}~{convo.replies}", text, from_login(msg.user), f"{msg.channel}/{msg.thread}", convo.repo
+            )
+            task = pipe.open_chat(trigger)
+            if task is None:
+                return say("You are not on the list of people who can start work here.")
+            convo.task = task.id
+        self._save(convo)
+        lines = [f"{m.user}: {m.text}" for m in self.adapter.history(msg.channel, msg.thread)][-CHAT_TURNS:]
+        if not lines or not lines[-1].endswith(text):
+            lines.append(f"{msg.user}: {text}")
+        prompt = f"{_skill('chat')}\n\n## Repository: {convo.repo}\n\n## Conversation\n{wrap_untrusted(chr(10).join(lines))}"
+        try:
+            out = pipe.chat(task, prompt).strip()
+        except Exception as exc:  # noqa: BLE001 - say why in the chat; the conversation carries on with the next message
+            return say(f"Claude Code could not answer: {type(exc).__name__}: {str(exc)[:300]}")
+        body, _, last = out.rpartition("\n")
+        pr = last.strip() if last.strip().startswith("OPEN_PR:") else ""
+        reply = (body if pr else out).strip()
+        if reply:
+            say(reply[:3500])
+        if pr:
+            say("Running the checks and a blind review before opening the PR.")
+            pipe.ship(task, pr.removeprefix("OPEN_PR:").strip())
 
     def _resume(self, task: Task, answer: str, msg: Message, say) -> None:
         """An answer to what the factory asked becomes a new task for the same thread, from the original request plus the Q and A.

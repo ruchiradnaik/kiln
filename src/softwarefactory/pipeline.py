@@ -304,6 +304,54 @@ class Pipeline:
         d.notify.post(task, merge_brief.render(task.title, decision, diff, summary, task.rework_rounds, task.pr_url))
         return task
 
+    # ---- direct chat: a person talks with Claude Code in a worktree; review and safety run when they ask for a PR
+    def open_chat(self, trigger: Trigger) -> Task | None:
+        """The task (and worktree) a chat conversation works in; None for someone who may not start work."""
+        if not may_trigger(trigger.actor, self.d.cfg):
+            self.d.audit.append("trigger.refused", "-", trigger.actor, key=trigger.key)
+            return None
+        task, created = self.d.store.create(trigger, trigger.text.strip().splitlines()[0][:120] or "(chat)")
+        if created:
+            self.d.store.transition(task, State.PLANNED, FACTORY, chat=True)
+            wt, task.branch = self.d.worktrees.create(task.id, self.d.cfg.base_branch)
+            task.worktree = str(wt)
+            self.d.store.transition(task, State.CLAIMED, FACTORY, branch=task.branch)
+        return task
+
+    def chat(self, task: Task, prompt: str) -> str:
+        return self._call(
+            task, "chat", prompt, (*EDIT, "Skill"), task.worktree, 2.0
+        )  # Skill: the mounted skills (sandbox/runner.py)
+
+    def ship(self, task: Task, title: str) -> Task:
+        """The same gate, checks and blind review as a pipeline build; blocking findings go back to the chat, not into a loop."""
+        d, cfg = self.d, self.d.cfg
+        files, diff = d.worktrees.files(task.id, cfg.base_branch), d.worktrees.diff(task.id, cfg.base_branch)
+        if not files:
+            d.notify.post(task, "Nothing has changed yet, so there is nothing to open a PR for.")
+            return task
+        task.title = title.strip()[:120] or task.title
+        d.store.transition(task, State.IN_REVIEW, FACTORY)
+        decision = self.gate.evaluate(files, diff, "feature")
+        if decision.escalate:
+            return self._escalate(task, list(decision.reasons))
+        problems = [
+            f"{f.check}: {f.detail}"
+            for f in checks.failures(checks.run_all(files, diff, cfg.scope, cfg.external_checks, task.worktree, d.run))
+        ]
+        rev = None
+        if not problems:
+            rev = review.review(self._agent(task, "review"), diff, d.evidence(task), d.conventions(files), task.worktree)
+            d.audit.append("review.result", task.id, FACTORY, verdict=rev.verdict, findings=[f.__dict__ for f in rev.findings])
+            if rev.verdict == "escalate":
+                return self._escalate(task, ["the reviewer asked for a person"])
+            problems = [f"{f.id} [{f.severity}] {f.file}: {f.summary}" for f in rev.blocking]
+        if problems:
+            d.store.transition(task, State.CLAIMED, FACTORY, problems=problems)
+            d.notify.post(task, "Not ready for a PR yet:\n" + "\n".join(f"- {p}" for p in problems[:8]))
+            return task
+        return self._publish(task, decision, diff, rev)
+
     # ---- after the PR is open
     def on_ci(self, task_id: str, passed: bool) -> Task:
         t = self.d.store.get(task_id)

@@ -26,8 +26,12 @@ from ..agents import AgentError
 from . import containers
 
 IMAGE = "factory-sandbox:latest"
-ROLES = ("triage", "clarify", "spec", "decompose", "plan", "implement", "review", "rework", "twin", "diagnose")
-WRITABLE = ("implement", "rework")
+ROLES = ("triage", "clarify", "spec", "decompose", "plan", "implement", "review", "rework", "twin", "diagnose", "chat")
+WRITABLE = ("implement", "rework", "chat")
+# Chat sessions get these factory skills as real Claude Code skills (read-only, in the sandbox's ~/.claude/skills), so Claude Code picks one
+# by its description. Not the pipeline's fixed-format skills (triage, review, twin, ...): they answer for code, not for a person.
+SKILLS_DIR = Path(__file__).resolve().parent.parent / "skills"
+CHAT_SKILLS = ("debug", "verify", "implement", "maintain", "retro")
 PROXY_PORT = 3128
 # One entry per agent CLI the sandbox can run: how it signs in and the only hosts it may reach. Subscription sign-in only, never an API key:
 # Claude Code takes the long-lived token from `claude setup-token`; Codex takes the login of `codex login` (a throw-away copy of its auth
@@ -165,6 +169,7 @@ def run_argv(
             mounts=(
                 f"{workspace}:/workspace:{'rw' if role in WRITABLE else 'ro'}",
                 *([f"{codex_home}:{CODEX_HOME_IN_SANDBOX}:rw"] if codex_home else []),
+                *([f"{SKILLS_DIR / s}:{HOME_IN_SANDBOX}/.claude/skills/{s}:ro" for s in CHAT_SKILLS] if role == "chat" else []),
             ),
             env={
                 **sandbox_env(f"http://{proxy_host}:{PROXY_PORT}"),
@@ -182,8 +187,9 @@ def run_argv(
 
 def claude_command(prompt: str, allowed_tools, max_cost_usd: float, model: str | None = None) -> list[str]:
     return [
-        "claude", "-p", prompt, "--output-format", "json", "--allowed-tools", ",".join(allowed_tools),
+        "claude", "-p", "--output-format", "json", "--allowed-tools", ",".join(allowed_tools),
         "--permission-mode", "default", "--max-budget-usd", str(max_cost_usd), *(["--model", model] if model else []),
+        "--", prompt,  # after `--`: a prompt that starts with a skill's `---` header is not an option
     ]  # fmt: skip
 
 
@@ -218,7 +224,11 @@ def parse_codex_result(proc) -> str:
 
 def parse_result(proc) -> str:
     if proc.returncode != 0:
-        raise SandboxError(f"Claude Code exited with status {proc.returncode}{_why(proc)}")
+        try:  # with --output-format json the reason (e.g. "OAuth access token is invalid") is in stdout, not stderr
+            why = f": {str(json.loads(proc.stdout)['result'])[:200]}"
+        except (json.JSONDecodeError, KeyError, TypeError):
+            why = _why(proc)
+        raise SandboxError(f"Claude Code exited with status {proc.returncode}{why}")
     try:
         return json.loads(proc.stdout)["result"]
     except (json.JSONDecodeError, KeyError, TypeError):

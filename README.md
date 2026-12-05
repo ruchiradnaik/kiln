@@ -19,7 +19,7 @@ chat  @factory build X ─▶ triage skill ─▶ hard gate (code) ─▶ plan �
 |---|---|
 | `triggers.py`, `chat.py` | Chat adapters, the explicit trigger (`@factory build X`, or a reaction on a proposal); the log watcher is `incident_trigger` |
 | `pipeline.py` | Orchestrator: runs the stages (clarify, spec, decompose, plan, build, review), audits each one |
-| `service.py`, `repos.py` | The conversation: build requests, which repo, the twin's discussion and the person's `go`, answers that resume a task |
+| `service.py`, `repos.py` | The conversation: plain words go straight to Claude Code (one sandboxed worktree per conversation, a PR through the same gate and review on ask); `build` requests, which repo, the twin's discussion and the person's `go`, answers that resume a task |
 | `inbound.py`, `platforms.py` | The one inbound server and the platform picked by `chat_platform` |
 | `gchat.py`, `slack.py`, `teams.py` | The three chat connectors: verified inbound requests, thread-true posts, thread log |
 | `github.py` | The draft-PR publisher (`gh`) and the watcher: CI, human pushes, merge and close |

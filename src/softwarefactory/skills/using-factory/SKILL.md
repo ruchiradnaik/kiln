@@ -19,6 +19,7 @@ knows nothing else: no earlier stage, no chat history. If you were dispatched fo
 | build | `rework` | one answer per finding | every finding answered; disputes all round escalate |
 | review | `review` | findings (JSON), blind | blockers send it back, capped |
 | intake | `twin` | a discussion turn or a `PROPOSAL:` | the developer's consent, a capped thread, and the person's "go" |
+| chat | `chat` | a chat reply, edits in the conversation worktree, and an `OPEN_PR:` line when asked | the same gate, checks and blind review before a draft PR |
 | intake | `incident` | a reproduced, root-caused fix, as a draft PR | the same gate; incidents never auto-fix |
 | upkeep | `maintain` | one safe chore per scheduled task | manifests, CI and infrastructure are hard stops |
 | learn | `retro` | convention proposals as a draft PR | a person merges them |

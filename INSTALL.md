@@ -62,8 +62,10 @@ email Slack has for them; Teams identifies people by Entra object id (not email)
 
 ## 4. Run it
 
-In the chat: `@factory build fix the 500 on GET /users/{id}`. The thread shows the plan, any questions, and the draft PR with its merge
-brief. Reply `@factory go` to approve a spec or a twin's proposal. **You merge the PR; the factory never does.**
+In the chat, talk to `@factory` in plain words: it is Claude Code in your repo (sandboxed, in a worktree of its own per conversation). Ask
+it anything, ask it to change code, and ask it to open a PR when the change is ready: the factory runs the gate, the checks and a blind
+review first, and posts the draft PR with its merge brief. `@factory build <request>` still runs the full pipeline (triage, plan, build,
+review). **You merge the PR; the factory never does.**
 
 To keep it running without the page, use your service manager. Secrets are loaded from `.factory-state/sign-in.env` automatically. A minimal systemd unit:
 

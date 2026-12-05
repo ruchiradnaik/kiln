@@ -2,6 +2,7 @@
 
 import json
 import re
+import time
 
 from softwarefactory import config, desktop, signin, wizard
 
@@ -101,3 +102,18 @@ def test_the_bridge_saves_and_never_hands_a_secret_back(tmp_path):
     assert r["ok"], r
     assert signin.saved(b._api.state_dir) == ["FACTORY_TEAMS_APP_PASSWORD"]
     assert "hunter2" not in json.dumps([b.status(), b.jobs(), b.platforms()]) + (tmp_path / "factory.toml").read_text()
+
+
+def test_sign_in_runs_in_a_wide_terminal_so_the_token_is_not_wrapped():
+    job = desktop.Job(["stty", "size"], {}, use_pty=True)
+    while job.running:
+        time.sleep(0.05)
+    assert job.lines == ["50 1000"]  # 80 columns cut the printed token in two and saved only the first part
+
+
+def test_a_new_sign_in_replaces_a_stale_token_for_the_factory_started_next(tmp_path):
+    env = {"CLAUDE_CODE_OAUTH_TOKEN": "sk-ant-oat01-cut-short"}  # loaded at startup from an earlier, broken sign-in
+    api = desktop.Api(tmp_path / "factory.toml", env=env, which=lambda c: None)
+    assert api.paste_token({"token": "sk-ant-oat01-the-full-token"})["ok"]
+    assert env["CLAUDE_CODE_OAUTH_TOKEN"] == "sk-ant-oat01-the-full-token"
+    assert signin._read(api.state_dir)["CLAUDE_CODE_OAUTH_TOKEN"] == "sk-ant-oat01-the-full-token"

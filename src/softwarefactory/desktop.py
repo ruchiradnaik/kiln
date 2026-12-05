@@ -7,12 +7,15 @@ Not run against the real `claude setup-token` / `codex login` yet: how they prin
 
 from __future__ import annotations
 
+import fcntl
 import os
 import pty
 import re
 import shutil
+import struct
 import subprocess
 import sys
+import termios
 import threading
 from pathlib import Path
 
@@ -33,6 +36,8 @@ class Job:
         self._on_line = on_line
         if use_pty:
             self._master, slave = pty.openpty()
+            # a wide terminal, so a sign-in token is printed on one line (an 80-column wrap cut the saved token short)
+            fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 50, 1000, 0, 0))
             self.proc = subprocess.Popen(argv, stdin=slave, stdout=slave, stderr=slave, env=env, cwd=cwd, close_fds=True)  # noqa: S603
             os.close(slave)
             self._read = lambda: os.read(self._master, 4096).decode(errors="replace")
@@ -117,6 +122,12 @@ class Api:
             "jobs": {k: {"running": j.running, "code": j.code, "lines": j.lines[-60:]} for k, j in self.jobs.items()},
         }
 
+    def _remember(self, name: str, value: str) -> None:
+        """Save a secret and use it from now on: `signin.load` never overwrites a set variable, so a new sign-in must replace the old
+        value here too, or the factory started next gets the stale one."""
+        signin.save(self.state_dir, name, value)
+        self.env[name] = value.strip()
+
     def _start(self, name: str, argv: list[str], **kw) -> dict:
         old = self.jobs.get(name)
         if old and old.running:
@@ -133,7 +144,7 @@ class Api:
             def grab(line: str):  # the token is saved the moment it is printed, and never shown
                 m = TOKEN_RE.search(line)
                 if m:
-                    signin.save(self.state_dir, "CLAUDE_CODE_OAUTH_TOKEN", m.group(0))
+                    self._remember("CLAUDE_CODE_OAUTH_TOKEN", m.group(0))
                     return "Signed in. Token saved on this machine."
                 return None
 
@@ -148,7 +159,7 @@ class Api:
         t = str(body.get("token", "")).strip()
         if not t:
             return {"ok": False, "error": "empty"}
-        signin.save(self.state_dir, "CLAUDE_CODE_OAUTH_TOKEN", t)
+        self._remember("CLAUDE_CODE_OAUTH_TOKEN", t)
         return {"ok": True}
 
     def job_input(self, body: dict) -> dict:
@@ -200,7 +211,7 @@ class Api:
             return {"ok": False, "error": str(exc)}
         try:
             for k, v in secs.items():
-                signin.save(self.state_dir, k, v)
+                self._remember(k, v)
         except ValueError as exc:
             tmp.unlink()
             return {"ok": False, "error": str(exc)}

@@ -15,6 +15,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from . import net
 from .chat import LoggedAdapter, Message
 from .gchat import AuthError, Jwks
 
@@ -28,7 +29,7 @@ def _token(tenant: str, app_id: str, password: str) -> dict:
     data = urllib.parse.urlencode(
         {"grant_type": "client_credentials", "client_id": app_id, "client_secret": password, "scope": SCOPE}
     ).encode()
-    with urllib.request.urlopen(  # noqa: S310 - fixed https URL
+    with net.urlopen(  # noqa: S310 - fixed https URL
         f"https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token", data, timeout=15
     ) as r:
         return json.load(r)
@@ -38,7 +39,7 @@ def _send(url: str, token: str, payload: dict) -> None:
     req = urllib.request.Request(
         url, json.dumps(payload).encode(), {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
     )
-    with urllib.request.urlopen(req, timeout=15):  # noqa: S310 - the serviceUrl Teams gave us in a verified activity
+    with net.urlopen(req, timeout=15):  # noqa: S310 - the serviceUrl Teams gave us in a verified activity
         pass
 
 

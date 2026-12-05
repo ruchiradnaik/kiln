@@ -2,6 +2,7 @@
 every call is recorded by a fake."""
 
 import asyncio
+import json
 import subprocess
 from pathlib import Path
 
@@ -59,6 +60,15 @@ def test_exactly_one_mount_writable_only_for_the_roles_that_write(tmp_path, ws, 
     fake = FakeEngine()
     assert go(make(role, tmp_path, fake), ws) == "the answer"
     assert mounts(claude_run(fake)) == [f"{ws.resolve()}:/workspace:{mode}"]
+
+
+def test_chat_also_gets_its_skills_read_only_and_nothing_else(tmp_path, ws):
+    fake = FakeEngine()
+    go(make("chat", tmp_path, fake), ws)
+    work, *skills = mounts(claude_run(fake))
+    assert work == f"{ws.resolve()}:/workspace:rw"
+    assert [m.rsplit(":", 2)[1:] for m in skills] == [[f"/home/sandbox/.claude/skills/{n}", "ro"] for n in runner.CHAT_SKILLS]
+    assert all((runner.SKILLS_DIR / n / "SKILL.md").exists() for n in runner.CHAT_SKILLS)
 
 
 def test_nothing_from_the_host_is_mounted_or_inherited_and_the_key_is_passed_by_name(tmp_path, ws):
@@ -260,6 +270,11 @@ def test_a_codex_subscription_login_works_with_a_throwaway_copy_and_its_own_host
     assert runner.reviewer_auth("claude", {"CLAUDE_CODE_OAUTH_TOKEN": "t"}) == "CLAUDE_CODE_OAUTH_TOKEN"
 
 
+def test_a_prompt_that_starts_with_a_skill_header_is_not_read_as_an_option():
+    argv = runner.claude_command("---\nname: chat\n---\nhi", ["Read"], 1.0)
+    assert argv[-2:] == ["--", "---\nname: chat\n---\nhi"]  # without `--` the CLI said: error: unknown option '---...'
+
+
 def test_a_failed_agent_says_why_in_one_line():
     bad = subprocess.CompletedProcess(
         [], 1, "", "noise\nERROR: Your access token could not be refreshed. Please log out and sign in again.\n"
@@ -268,6 +283,9 @@ def test_a_failed_agent_says_why_in_one_line():
         runner.parse_codex_result(bad)
     with pytest.raises(SandboxError, match="status 1: ERROR"):
         runner.parse_result(bad)
+    out = json.dumps({"is_error": True, "result": "Failed to authenticate. API Error: 401 OAuth access token is invalid."})
+    with pytest.raises(SandboxError, match="status 1: Failed to authenticate. API Error: 401 OAuth access token is invalid"):
+        runner.parse_result(subprocess.CompletedProcess([], 1, out, "</untrusted-x>'"))  # the reason is in stdout, not stderr
     assert str(pytest.raises(SandboxError, runner.parse_result, subprocess.CompletedProcess([], 2, "", "")).value).endswith(
         "status 2"
     )

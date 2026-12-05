@@ -15,17 +15,22 @@ import base64
 import hashlib
 import hmac
 import json
+import sys
 import time
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 
+from . import net
 from .chat import LoggedAdapter, Message
 
 CHAT_ISSUER = "chat@system.gserviceaccount.com"
 CHAT_JWKS = "https://www.googleapis.com/service_accounts/v1/jwk/" + CHAT_ISSUER
 _SHA256 = bytes.fromhex("3031300d060960864801650304020105000420")  # DigestInfo prefix for SHA-256 (RFC 8017)
 MAX_TEXT = 3500  # a Chat message holds 4096 characters
+# Top-level messages of a space are one conversation, answered top-level, so people talk with the factory in the chat itself.
+# shortcut: one open task per space for top-level requests (a second waits for the first); work in a thread for parallel tasks.
+MAIN = "main"
 
 
 class AuthError(PermissionError):
@@ -43,7 +48,9 @@ def verify_jwt(token: str, jwks: dict, *, audience: str, issuer: str = CHAT_ISSU
         header = json.loads(_b64(h))
         if header.get("alg") != "RS256":
             raise AuthError("unexpected algorithm")
-        key = next(k for k in jwks["keys"] if k.get("kid") == header.get("kid"))
+        key = next((k for k in jwks["keys"] if k.get("kid") == header.get("kid")), None)
+        if key is None:
+            raise AuthError("not signed by a Google Chat key (an add-on style app signs with another account)")
         n, e = int.from_bytes(_b64(key["n"]), "big"), int.from_bytes(_b64(key["e"]), "big")
         size, sig = (n.bit_length() + 7) // 8, _b64(s)
         if len(sig) != size:
@@ -55,7 +62,9 @@ def verify_jwt(token: str, jwks: dict, *, audience: str, issuer: str = CHAT_ISSU
         claims = json.loads(_b64(p))
         aud = claims.get("aud")
         if claims.get("iss") != issuer or audience not in (aud if isinstance(aud, list) else [aud]):
-            raise AuthError("wrong issuer or audience")
+            raise AuthError(
+                f"wrong issuer or audience: got iss={claims.get('iss')!r} aud={aud!r}, want {issuer!r} and {audience!r}"
+            )
         if float(claims.get("exp", 0)) <= now():
             raise AuthError("token expired")
         if email and claims.get("email") != email:
@@ -75,7 +84,7 @@ class Jwks:
 
     @staticmethod
     def _get(url: str) -> dict:
-        with urllib.request.urlopen(url, timeout=10) as r:  # noqa: S310 - a fixed https URL from config
+        with net.urlopen(url, timeout=10) as r:  # noqa: S310 - a fixed https URL from config
             return json.load(r)
 
     def verifier(self, **kw) -> Callable[[str], dict]:
@@ -109,7 +118,8 @@ def parse_event(ev: dict) -> Message | None:
         return None
     sender = msg.get("sender", {})
     channel = str(space.get("name", "")).removeprefix("spaces/")
-    thread = str((msg.get("thread") or {}).get("name", "")).rsplit("/", 1)[-1] or str(msg.get("name", "")).rsplit("/", 1)[-1]
+    in_thread = str((msg.get("thread") or {}).get("name", "")).rsplit("/", 1)[-1] if msg.get("threadReply") else ""
+    thread = in_thread or MAIN
     text = f"@factory {msg['argumentText'].strip()}".strip() if "argumentText" in msg else str(msg.get("text", ""))
     if not (channel and thread and text.strip()):
         return None
@@ -118,7 +128,7 @@ def parse_event(ev: dict) -> Message | None:
 
 def _post_json(url: str, payload: dict) -> None:
     req = urllib.request.Request(url, json.dumps(payload).encode(), {"Content-Type": "application/json; charset=UTF-8"})
-    with urllib.request.urlopen(req, timeout=15):  # noqa: S310 - the operator's webhook URL
+    with net.urlopen(req, timeout=15):  # noqa: S310 - the operator's webhook URL
         pass
 
 
@@ -135,10 +145,13 @@ class GChatAdapter(LoggedAdapter):
             raise KeyError(f"no webhook configured for space {channel}")
         sep = "&" if "?" in url else "?"
         text = text if len(text) <= MAX_TEXT else text[:MAX_TEXT] + "\n[cut]"
-        self._post(
-            f"{url}{sep}messageReplyOption=REPLY_MESSAGE_FALLBACK_TO_NEW_THREAD",
-            {"text": text, "thread": {"name": f"spaces/{channel}/threads/{thread}"}},
-        )
+        if thread == MAIN:
+            self._post(url, {"text": text})
+        else:
+            self._post(
+                f"{url}{sep}messageReplyOption=REPLY_MESSAGE_FALLBACK_TO_NEW_THREAD",
+                {"text": text, "thread": {"name": f"spaces/{channel}/threads/{thread}"}},
+            )
         self.record(Message("gchat", channel, thread, "factory", text, True))
 
 
@@ -149,7 +162,8 @@ def make_http(verify: Callable[[str], dict]):
         try:
             verify(headers.get("authorization", ""))
             return 200, b"{}", parse_event(json.loads(body))
-        except AuthError:
+        except AuthError as exc:  # say why, or a wrong audience setting in the Chat app config is invisible
+            print(f"gchat: rejected a request: {exc}", file=sys.stderr, flush=True)
             return 401, b"{}", None
         except ValueError:
             return 400, b"{}", None

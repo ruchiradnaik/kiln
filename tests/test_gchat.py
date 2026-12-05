@@ -65,6 +65,15 @@ def test_a_genuine_token_passes_and_every_forgery_fails():
     assert ok(token({"email": "bot@proj.iam.gserviceaccount.com"}), email="bot@proj.iam.gserviceaccount.com")
 
 
+def test_a_rejection_names_the_setting_to_fix(capsys):
+    with pytest.raises(AuthError, match="got iss=.* aud='https://h/chat', want .* and '%s'" % AUD):
+        ok(token({"aud": "https://h/chat"}))  # the Chat app's authentication audience is set to the URL, not the project number
+    with pytest.raises(AuthError, match="add-on"):
+        ok(token(kid="addon"))
+    status, _, _ = gchat.make_http(lambda h: ok(token(kid="addon")))({}, b"{}")
+    assert status == 401 and "gchat: rejected a request: not signed by a Google Chat key" in capsys.readouterr().err
+
+
 def test_keys_are_cached_and_refetched_once_when_a_key_id_is_unknown():
     fetched = []
     j = Jwks(fetch=lambda url: fetched.append(url) or JWKS, clock=lambda: NOW)
@@ -87,7 +96,9 @@ def test_if_googles_keys_cannot_be_fetched_the_request_is_refused():
         Jwks(fetch=down, clock=lambda: NOW).verifier(audience=AUD)("Bearer " + token())
 
 
-def event(text="@factory build x", arg=" build x", user="ruchir@example.com", thread="spaces/S1/threads/T1", kind="HUMAN"):
+def event(
+    text="@factory build x", arg=" build x", user="ruchir@example.com", thread="spaces/S1/threads/T1", kind="HUMAN", reply=True
+):
     return {
         "type": "MESSAGE",
         "space": {"name": "spaces/S1"},
@@ -96,6 +107,7 @@ def event(text="@factory build x", arg=" build x", user="ruchir@example.com", th
             "argumentText": arg,
             "sender": {"name": "users/1", "email": user, "type": kind},
             "thread": {"name": thread},
+            "threadReply": reply,
         },
     }
 
@@ -115,6 +127,7 @@ def test_events_become_messages_in_both_shapes_and_other_events_are_ignored():
     assert parse_event(event(kind="BOT")).user_is_bot
     assert parse_event({"type": "ADDED_TO_SPACE", "space": {"name": "spaces/S1"}}) is None
     assert parse_event(event(arg="  ")).text == "@factory"  # a bare mention
+    assert parse_event(event(reply=False)).thread == gchat.MAIN  # every top-level message: one conversation in the chat itself
     plain = event()
     del plain["message"]["argumentText"]
     assert parse_event(plain).text == "@factory build x"
@@ -135,6 +148,8 @@ def test_posts_go_into_the_same_thread_and_history_keeps_both_sides(tmp_path):
     assert len(sent[1][1]["text"]) < 4096
     with pytest.raises(KeyError):
         a.post("S2", "T1", "no webhook for this space")
+    a.post("S1", gchat.MAIN, "in the chat itself")
+    assert sent[-1] == ("https://chat.example/hook?key=k&token=t", {"text": "in the chat itself"})  # top-level, no new thread
 
 
 def test_the_endpoint_answers_fast_refuses_what_it_cannot_verify_and_hands_messages_to_the_worker(tmp_path):
