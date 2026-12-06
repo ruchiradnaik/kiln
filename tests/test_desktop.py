@@ -78,7 +78,11 @@ def test_bad_answers_write_nothing(tmp_path):
 def test_window_fields_split_into_config_and_secrets(tmp_path):
     body = desktop.collect("a@x.io", [{"path": str(tmp_path / "repo"), "name": "api"}, {"path": " "}], "slack",
                            {"signing": "s3", "bot": "xoxb-1", "channel": "C1"}, "9000", True, False)  # fmt: skip
-    assert body["secrets"] == {"FACTORY_SLACK_SIGNING_SECRET": "s3", "FACTORY_SLACK_BOT_TOKEN": "xoxb-1"}
+    assert body["secrets"] == {
+        "FACTORY_SLACK_SIGNING_SECRET": "s3",
+        "FACTORY_SLACK_BOT_TOKEN": "xoxb-1",
+        "FACTORY_TUNNEL_TOKEN": "",
+    }
     assert body["answers"]["chat"] == {"port": "9000", "channel": "C1"} and len(body["answers"]["repos"]) == 1
     r = api(tmp_path).save(body)
     assert r["ok"], r
@@ -96,7 +100,7 @@ def test_setup_has_no_web_server_and_loads_nothing_from_the_network():
 def test_the_bridge_saves_and_never_hands_a_secret_back(tmp_path):
     b = desktop.Bridge(api(tmp_path))
     assert set(b.platforms()) == {"gchat", "slack", "teams"}
-    assert [f["key"] for f in b.platforms()["teams"]["fields"] if f["secret"]] == ["password"]
+    assert [f["key"] for f in b.platforms()["teams"]["fields"] if f["secret"]] == ["password", "tunnel"]
     r = b.save({"people": "a@x.io", "repos": [{"path": str(tmp_path / "repo"), "name": "api"}], "platform": "teams",
                 "fields": {"app_id": "a", "tenant_id": "t", "password": "hunter2"}, "port": "9000"})  # fmt: skip
     assert r["ok"], r

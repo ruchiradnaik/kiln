@@ -51,6 +51,8 @@ see [factory.example.toml](factory.example.toml).
 The factory listens on `127.0.0.1:<port>` only. Your chat platform must reach it over HTTPS: put a reverse proxy or a tunnel in front
 (Cloudflare Tunnel, ngrok, Caddy, nginx). Set `host = "0.0.0.0"` in the chat table only if the proxy is on another machine.
 
+**Stable URL (recommended):** a quick tunnel (`cloudflared tunnel --url ...`) gets a new hostname on every restart and silently breaks the chat app. Instead create a named tunnel in Cloudflare Zero Trust (Networks > Tunnels), add a public hostname pointing to `http://localhost:<port>`, and paste its token in the setup window (or set `FACTORY_TUNNEL_TOKEN`). `factory serve` then keeps `cloudflared` running and restarts it if it drops. Needs `cloudflared` installed.
+
 | | Endpoint | What you create | Secrets |
 |---|---|---|---|
 | Google Chat | `https://<host>/chat` | A Chat app (HTTP endpoint) in a Google Cloud project; its project **number** is `audience`; an incoming webhook in the space | the webhook URL |

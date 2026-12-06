@@ -8,7 +8,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import config, engine, github, inbound, platforms, schedule
+from . import config, engine, github, inbound, platforms, schedule, tunnel
 from . import twins as twinmod
 from .audit import AuditLog
 from .chat import ThreadNotifier
@@ -84,6 +84,7 @@ def tick(cfg: Config, platform, store: TaskStore, audit: AuditLog, pipeline_for,
 def serve(cfg_path: str, poll_s: int = 60) -> int:
     cfg, service, platform, pipeline_for, store = build(cfg_path)
     server = inbound.serve(platform, service.handle)
+    tunnel.start()
     audit = AuditLog(cfg.state_dir / "audit.jsonl")
 
     def loop():

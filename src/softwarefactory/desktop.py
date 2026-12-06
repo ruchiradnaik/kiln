@@ -243,6 +243,10 @@ class Api:
         return {"ok": True}
 
 
+# A fixed hostname that survives restarts: the factory keeps this named Cloudflare tunnel running (tunnel.py).
+TUNNEL_FIELD = ("tunnel", "Cloudflare tunnel token (optional, keeps the public URL stable)", True, "FACTORY_TUNNEL_TOKEN")
+
+
 # What each chat platform needs: (key, label, secret, secrets-file name). Secret fields are masked and never go into factory.toml.
 PLATFORMS = {
     "gchat": ("Google Chat", [
@@ -250,19 +254,19 @@ PLATFORMS = {
         "Copy the Cloud project number into the first field.",
         "In the space, add an incoming webhook under Apps and integrations, and paste its URL.",
     ], [("audience", "Google Cloud project number", False, None), ("space", "Space id (after spaces/)", False, None),
-        ("webhook", "Space webhook URL", True, "webhook")]),
+        ("webhook", "Space webhook URL", True, "webhook"), TUNNEL_FIELD]),
     "slack": ("Slack", [
         "At api.slack.com/apps, create an app. Bot scopes: app_mentions:read, chat:write, users:read, users:read.email, im:history.",
         "Event Subscriptions: request URL https://YOUR-HOST/slack/events, events app_mention and message.im. Install it.",
         "Paste the signing secret (Basic Information) and the bot token (OAuth and Permissions).",
     ], [("signing", "Signing secret", True, "FACTORY_SLACK_SIGNING_SECRET"), ("bot", "Bot token (xoxb-...)", True, "FACTORY_SLACK_BOT_TOKEN"),
-        ("channel", "Channel id for scheduled posts (optional)", False, None)]),
+        ("channel", "Channel id for scheduled posts (optional)", False, None), TUNNEL_FIELD]),
     "teams": ("Microsoft Teams", [
         "In Azure, create an Azure Bot (single tenant), messaging endpoint https://YOUR-HOST/api/messages, Teams channel on.",
         "Create a client secret on its app registration, then paste the app id, tenant id and secret below.",
         "Upload the app to Teams and add it to your team.",
     ], [("app_id", "Microsoft app id", False, None), ("tenant_id", "Tenant id", False, None),
-        ("password", "Client secret", True, "FACTORY_TEAMS_APP_PASSWORD"), ("conversation", "Conversation id for scheduled posts (optional)", False, None)]),
+        ("password", "Client secret", True, "FACTORY_TEAMS_APP_PASSWORD"), ("conversation", "Conversation id for scheduled posts (optional)", False, None), TUNNEL_FIELD]),
 }  # fmt: skip
 
 
