@@ -233,6 +233,8 @@ class Service:
         fresh = bool(NEW.match(text))
         text = NEW.sub("", text)
         convo = convo or Convo(key, msg.user, text, phase="chat")
+        if convo.repo and convo.repo not in self.cfg.registry():
+            convo.repo, fresh = "", True  # the repo was removed from the config since this conversation began
         named = route(text, self.cfg) if len(self.cfg.registry()) > 1 else None
         if named and convo.repo and named != convo.repo:
             fresh = True

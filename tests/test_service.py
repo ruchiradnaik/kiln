@@ -289,3 +289,17 @@ def test_a_quiet_day_starts_a_fresh_session_and_new_starts_a_fresh_worktree(rig,
     )
     r.say("@factory and a test for it")
     assert chat.calls[3]["resume"] == "s3" and chat.calls[3]["cwd"] == new.worktree
+
+
+def test_a_repo_removed_from_the_config_moves_the_conversation_to_a_current_repo(rig, deps, tmp_path, repo):
+    r = rig()
+    chat = FakeAgent("a", "b")
+    pipe(deps, chat=chat)
+    r.say("@factory explain the carts")
+    (old,) = r.tasks()
+    (tmp_path / "only.toml").write_text(f'triggerers = ["ruchir"]\n[repos.jarvis]\npath = "{repo}"\n')
+    r.service.cfg = config.load(tmp_path / "only.toml")
+    assert old.repo not in r.service.cfg.registry()
+    r.say("@factory how many phases are left?")  # used to crash with KeyError on the removed repo
+    new = max(r.tasks(), key=lambda x: x.created)
+    assert new.repo == "jarvis" and new.id != old.id and not chat.calls[1]["resume"]
