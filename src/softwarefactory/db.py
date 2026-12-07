@@ -25,6 +25,9 @@ SCHEMA = (
     "CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, created REAL, body TEXT)",
     "CREATE TABLE IF NOT EXISTS audit (seq INTEGER PRIMARY KEY, body TEXT)",
     "CREATE TABLE IF NOT EXISTS counters (name TEXT PRIMARY KEY, value INTEGER)",
+    "CREATE TABLE IF NOT EXISTS features (id TEXT PRIMARY KEY, body TEXT)",
+    "CREATE TABLE IF NOT EXISTS messages (seq INTEGER PRIMARY KEY, feature TEXT, recipient TEXT, body TEXT, seen INTEGER)",
+    "CREATE TABLE IF NOT EXISTS versions (feature TEXT, path TEXT, seq INTEGER, hash TEXT)",
 )
 
 
@@ -65,7 +68,7 @@ class Db:
         cur.execute("BEGIN" if self.pg else "BEGIN IMMEDIATE")
         try:
             if self.pg:
-                cur.execute("LOCK TABLE jobs, claims, tasks, audit, counters IN EXCLUSIVE MODE")
+                cur.execute("LOCK TABLE jobs, claims, tasks, audit, counters, features, messages, versions IN EXCLUSIVE MODE")
             yield C()
             cur.execute("COMMIT")
         except BaseException:

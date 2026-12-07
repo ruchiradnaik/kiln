@@ -14,6 +14,7 @@ knows nothing else: no earlier stage, no chat history. If you were dispatched fo
 | intake | `clarify` | at most 3 questions for a person, or "none" | the question cap |
 | design | `spec` | a one-page design for a large feature | a person approves it in chat before anything is planned |
 | design | `decompose` | independent tasks with their files | code refuses a split whose paths overlap |
+| design | `split` | a shared contract and one piece per twin, for a feature several twins build together | code refuses overlapping paths, a contract a piece owns, and a contract that does not compile |
 | design | `plan` | a plan of bite-sized tasks | the gate on the files it names |
 | build | `implement` (+ `debug` for bugs, `verify` always) | a diff and a status | scope, tampering, scans, red-to-green |
 | build | `rework` | one answer per finding | every finding answered; disputes all round escalate |

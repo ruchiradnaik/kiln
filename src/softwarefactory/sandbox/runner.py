@@ -40,6 +40,7 @@ ROLES = (
     "chat",
     "persona",
     "intake",
+    "split",
 )
 WRITABLE = ("implement", "rework", "chat")
 # Chat sessions get these factory skills as real Claude Code skills (read-only, in the sandbox's ~/.claude/skills), so Claude Code picks one
