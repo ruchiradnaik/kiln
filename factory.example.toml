@@ -43,3 +43,16 @@ name = "dead-code"
 every_hours = 168
 request = "Remove one helper that nothing uses, after proving nothing does."
 repo = "api"
+
+# Self-healing: the log watcher tails these files. `threshold` failures of one shape (service, route, error) within `window_s`
+# open an incident task on `repo`: reproduce in a test, root cause, a draft PR a person merges. Never a hotfix.
+# [[logs]]
+# path = "/var/log/api/app.jsonl"   # OTel collector file exporter, JSON logs or plain text
+# repo = "api"
+# service = "api"
+# threshold = 3
+# window_s = 300
+#
+# [incidents]
+# max_per_hour = 3     # a flood of errors never opens more than this many tasks an hour
+# cooldown_s = 3600    # the same incident opens again only after this long

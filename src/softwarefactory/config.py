@@ -42,6 +42,17 @@ class Schedule:
 
 
 @dataclass(frozen=True)
+class LogSource:
+    """One log file the watcher tails (logwatch.py). `threshold` failures of one shape within `window_s` open an incident on `repo`."""
+
+    path: str
+    repo: str = ""
+    service: str = ""
+    threshold: int = 3
+    window_s: int = 300
+
+
+@dataclass(frozen=True)
 class Config:
     repo: Path
     state_dir: Path
@@ -63,6 +74,9 @@ class Config:
     repos: dict[str, RepoCfg] = field(default_factory=dict)  # name -> repo; empty means just `repo`, named "default"
     spec_min_paths: int = 4  # a feature touching this many paths gets a one-page spec a person approves before planning
     schedules: tuple[Schedule, ...] = ()
+    logs: tuple[LogSource, ...] = ()  # [[logs]]: what the self-healing watcher tails
+    incidents_per_hour: int = 3  # at most this many incident tasks open per hour, whatever the logs say
+    incident_cooldown_s: int = 3600  # the same incident opens again only after this long
     twins: tuple[str, ...] = ()  # people who consented to an always-on twin at setup (PLAN_TWIN.md phase 2)
     chat: dict = field(default_factory=dict)  # the table named by chat_platform: [gchat], [slack] or [teams] (see platforms.py)
 
@@ -107,6 +121,11 @@ def load(path: str | Path) -> Config:
     }
     if raw.get("vcs", "github") not in ("github", "azure", "bitbucket"):
         raise ConfigError("vcs must be github, azure or bitbucket")
+    for x in raw.get("logs", ()):
+        if not x.get("path") or int(x.get("threshold", 3)) < 1:
+            raise ConfigError("[[logs]] needs a path and a threshold of 1 or more")
+        if x.get("repo") and x["repo"] not in raw.get("repos", {}):
+            raise ConfigError(f"[[logs]] repo {x['repo']!r} is not a [repos.<name>]")
     agent = raw.get("reviewer_agent", "claude")
     if agent not in ("claude", "codex"):
         raise ConfigError("reviewer_agent must be claude or codex")
@@ -130,5 +149,8 @@ def load(path: str | Path) -> Config:
         spec_min_paths=int(raw.get("spec_min_paths", 4)),
         schedules=tuple(Schedule(**x) for x in raw.get("schedule", ())),
         twins=tuple(raw.get("twins", ())),
+        logs=tuple(LogSource(**{**x, "path": str((base / x["path"]).resolve())}) for x in raw.get("logs", ())),
+        incidents_per_hour=int(raw.get("incidents", {}).get("max_per_hour", 3)),
+        incident_cooldown_s=int(raw.get("incidents", {}).get("cooldown_s", 3600)),
         chat=raw.get(raw.get("chat_platform", "gchat"), {}),
     )

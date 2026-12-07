@@ -8,8 +8,9 @@ import threading
 import time
 from pathlib import Path
 
-from . import config, engine, github, inbound, persona, platforms, schedule, tunnel, vcs
+from . import config, engine, github, inbound, logwatch, persona, platforms, schedule, tunnel, vcs
 from . import twins as twinmod
+from .actors import FACTORY
 from .audit import AuditLog
 from .chat import ThreadNotifier
 from .claims import ClaimTable
@@ -84,7 +85,15 @@ def refresh_personas(cfg: Config, agent=None) -> list[str]:
 
 
 def tick(
-    cfg: Config, platform, store: TaskStore, audit: AuditLog, pipeline_for, now=time.time, run=hostrun, personas=refresh_personas
+    cfg: Config,
+    platform,
+    store: TaskStore,
+    audit: AuditLog,
+    pipeline_for,
+    now=time.time,
+    run=hostrun,
+    personas=refresh_personas,
+    watch: logwatch.LogWatch | None = None,
 ) -> list[str]:
     """Everything that happens without a person: watch open PRs, start scheduled tasks that are due. The weekly retro also refreshes the
     twins' personas."""
@@ -97,6 +106,13 @@ def tick(
         out.append(f"started schedule {s.name}")
         if s.name == "retro":
             out += personas(cfg)
+    if watch is not None:  # self-healing: a failure shape over its threshold opens an incident task in the ops thread
+        due, notes = watch.poll()
+        out += notes
+        for inc in due:
+            audit.append("incident.opened", "-", FACTORY, key=inc.key, count=len(inc.records))
+            pipeline_for(inc.source.repo).start(inc.trigger(platform.ops("incident"), inc.source.window_s))
+            out.append(f"incident opened: {inc.key}")
     return out
 
 
@@ -105,12 +121,17 @@ def serve(cfg_path: str, poll_s: int = 60) -> int:
     server = inbound.serve(platform, service.handle)
     tunnel.start()
     audit = AuditLog(cfg.state_dir / "audit.jsonl")
+    watch = (
+        logwatch.LogWatch(cfg.logs, cfg.state_dir / "logwatch.json", cfg.incidents_per_hour, cfg.incident_cooldown_s)
+        if cfg.logs
+        else None
+    )
 
     def loop():
         while True:
             time.sleep(poll_s)
             server.pool.submit(
-                lambda: tick(cfg, platform, store, audit, pipeline_for)
+                lambda: tick(cfg, platform, store, audit, pipeline_for, watch=watch)
             )  # the one worker: nothing else writes state meanwhile
 
     threading.Thread(target=loop, daemon=True).start()
