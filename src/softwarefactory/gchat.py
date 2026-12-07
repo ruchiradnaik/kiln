@@ -17,6 +17,7 @@ import hmac
 import json
 import sys
 import time
+import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
@@ -152,6 +153,93 @@ class GChatAdapter(LoggedAdapter):
                 f"{url}{sep}messageReplyOption=REPLY_MESSAGE_FALLBACK_TO_NEW_THREAD",
                 {"text": text, "thread": {"name": f"spaces/{channel}/threads/{thread}"}},
             )
+        self.record(Message("gchat", channel, thread, "factory", text, True))
+
+
+# ---- posting through the Chat API with a service account (PLAN_TWIN.md phase 4): no webhook per space
+TOKEN_URL = "https://oauth2.googleapis.com/token"
+CHAT_API = "https://chat.googleapis.com/v1/"
+CHAT_SCOPE = "https://www.googleapis.com/auth/chat.bot"
+
+
+def _der(data: bytes, i: int) -> tuple[int, int, int]:
+    """(tag, start of content, end of content) of the DER element at i."""
+    tag, n = data[i], data[i + 1]
+    i += 2
+    if n & 0x80:
+        k = n & 0x7F
+        n, i = int.from_bytes(data[i : i + k], "big"), i + k
+    return tag, i, i + n
+
+
+def _rsa_key(pem: str) -> tuple[int, int]:
+    """(n, d) from a PKCS#8 PEM private key, as in a Google service account file."""
+    body = "".join(ln for ln in pem.strip().splitlines() if not ln.startswith("-----"))
+    der = base64.b64decode(body)
+    _, i, _ = _der(der, 0)  # PrivateKeyInfo
+    _, _, i = _der(der, i)  # version
+    _, _, i = _der(der, i)  # algorithm
+    _, i, _ = _der(der, i)  # privateKey OCTET STRING
+    _, i, _ = _der(der, i)  # RSAPrivateKey SEQUENCE
+    ints = []
+    for _ in range(4):  # version, n, e, d
+        _, s, e = _der(der, i)
+        ints.append(int.from_bytes(der[s:e], "big"))
+        i = e
+    return ints[1], ints[3]
+
+
+def rs256_sign(pem: str, data: bytes) -> bytes:
+    """RSASSA-PKCS1-v1_5 with SHA-256 (RFC 8017), the standard library only."""
+    n, d = _rsa_key(pem)
+    k = (n.bit_length() + 7) // 8
+    t = _SHA256 + hashlib.sha256(data).digest()
+    em = b"\x00\x01" + b"\xff" * (k - len(t) - 3) + b"\x00" + t
+    return pow(int.from_bytes(em, "big"), d, n).to_bytes(k, "big")
+
+
+def _jwt(sa: dict, now: float) -> str:
+    enc = lambda o: base64.urlsafe_b64encode(json.dumps(o, separators=(",", ":")).encode()).rstrip(b"=").decode()  # noqa: E731
+    head = enc({"alg": "RS256", "typ": "JWT", "kid": sa.get("private_key_id", "")})
+    claims = enc({"iss": sa["client_email"], "scope": CHAT_SCOPE, "aud": TOKEN_URL, "iat": int(now), "exp": int(now) + 3600})
+    sig = rs256_sign(sa["private_key"], f"{head}.{claims}".encode())
+    return f"{head}.{claims}." + base64.urlsafe_b64encode(sig).rstrip(b"=").decode()
+
+
+def _http_json(url: str, data: bytes, headers: dict) -> dict:
+    with net.urlopen(urllib.request.Request(url, data, headers), timeout=15) as r:  # noqa: S310 - fixed Google https URLs
+        return json.load(r)
+
+
+class ChatApiAdapter(LoggedAdapter):
+    """Posts as the Chat app itself (spaces.messages.create, scope chat.bot) into any space the app is in, in the right thread."""
+
+    platform = "gchat"
+
+    def __init__(self, service_account: dict, log_dir: str | Path, http=_http_json, clock=time.time):
+        super().__init__(log_dir)
+        self.sa, self._http, self._clock, self._cached = service_account, http, clock, ("", 0.0)
+
+    def _token(self) -> str:
+        tok, until = self._cached
+        if not tok or self._clock() > until - 60:
+            grant = {"grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer", "assertion": _jwt(self.sa, self._clock())}
+            out = self._http(
+                TOKEN_URL, urllib.parse.urlencode(grant).encode(), {"Content-Type": "application/x-www-form-urlencoded"}
+            )
+            self._cached = tok, until = out["access_token"], self._clock() + float(out.get("expires_in", 3600))
+        return tok
+
+    def post(self, channel: str, thread: str, text: str) -> None:
+        text = text if len(text) <= MAX_TEXT else text[:MAX_TEXT] + "\n[cut]"
+        body: dict = {"text": text}
+        url = f"{CHAT_API}spaces/{channel}/messages"
+        if thread != MAIN:
+            body["thread"] = {"name": f"spaces/{channel}/threads/{thread}"}
+            url += "?messageReplyOption=REPLY_MESSAGE_FALLBACK_TO_NEW_THREAD"
+        self._http(
+            url, json.dumps(body).encode(), {"Authorization": f"Bearer {self._token()}", "Content-Type": "application/json"}
+        )
         self.record(Message("gchat", channel, thread, "factory", text, True))
 
 

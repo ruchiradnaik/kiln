@@ -77,16 +77,21 @@ def test_bad_answers_write_nothing(tmp_path):
 
 def test_window_fields_split_into_config_and_secrets(tmp_path):
     body = desktop.collect("a@x.io", [{"path": str(tmp_path / "repo"), "name": "api"}, {"path": " "}], "slack",
-                           {"signing": "s3", "bot": "xoxb-1", "channel": "C1"}, "9000", True, False)  # fmt: skip
-    assert body["secrets"] == {
-        "FACTORY_SLACK_SIGNING_SECRET": "s3",
-        "FACTORY_SLACK_BOT_TOKEN": "xoxb-1",
-        "FACTORY_TUNNEL_TOKEN": "",
-    }
-    assert body["answers"]["chat"] == {"port": "9000", "channel": "C1"} and len(body["answers"]["repos"]) == 1
-    r = api(tmp_path).save(body)
+                           {"config_token": "xoxe-cfg", "channel": "C1", "public_url": "https://hub.x"}, "9000", True, False)  # fmt: skip
+    assert body["secrets"] == {"FACTORY_TUNNEL_TOKEN": ""}  # the configuration token is used once by its button, never saved
+    assert (
+        body["answers"]["chat"] == {"port": "9000", "channel": "C1", "public_url": "https://hub.x"}
+        and len(body["answers"]["repos"]) == 1
+    )
+    a = api(tmp_path)
+    a.env["FACTORY_SLACK_SIGNING_SECRET"] = "s3"  # saved by the Create button
+    a.env["FACTORY_SLACK_CLIENT_ID"] = "c1"
+    r = a.save(body)
     assert r["ok"], r
-    assert "xoxb" not in (tmp_path / "factory.toml").read_text()
+    assert (
+        "xoxe" not in (tmp_path / "factory.toml").read_text()
+        and 'public_url = "https://hub.x"' in (tmp_path / "factory.toml").read_text()
+    )
 
 
 def test_setup_has_no_web_server_and_loads_nothing_from_the_network():
@@ -100,12 +105,21 @@ def test_setup_has_no_web_server_and_loads_nothing_from_the_network():
 def test_the_bridge_saves_and_never_hands_a_secret_back(tmp_path):
     b = desktop.Bridge(api(tmp_path))
     assert set(b.platforms()) == {"gchat", "slack", "teams"}
-    assert [f["key"] for f in b.platforms()["teams"]["fields"] if f["secret"]] == ["password", "tunnel"]
-    r = b.save({"people": "a@x.io", "repos": [{"path": str(tmp_path / "repo"), "name": "api"}], "platform": "teams",
-                "fields": {"app_id": "a", "tenant_id": "t", "password": "hunter2"}, "port": "9000"})  # fmt: skip
+    assert [f["key"] for f in b.platforms()["gchat"]["fields"] if f["secret"]] == ["service_account", "tunnel"]
+    key = json.dumps(
+        {"client_email": "f@p.iam", "private_key": "-----BEGIN PRIVATE KEY-----\nhunter2\n-----END PRIVATE KEY-----\n"}, indent=1
+    )
+    r = b.save({"people": "a@x.io", "repos": [{"path": str(tmp_path / "repo"), "name": "api"}], "platform": "gchat",
+                "fields": {"audience": "123", "service_account": key, "public_url": "https://hub.x"}, "port": "9000"})  # fmt: skip
     assert r["ok"], r
-    assert signin.saved(b._api.state_dir) == ["FACTORY_TEAMS_APP_PASSWORD"]
+    assert signin.saved(b._api.state_dir) == ["FACTORY_GCHAT_SERVICE_ACCOUNT"]
+    assert (
+        json.loads(signin._read(b._api.state_dir)["FACTORY_GCHAT_SERVICE_ACCOUNT"])["client_email"] == "f@p.iam"
+    )  # kept on one line
     assert "hunter2" not in json.dumps([b.status(), b.jobs(), b.platforms()]) + (tmp_path / "factory.toml").read_text()
+    bad = b.save({"people": "a@x.io", "repos": [{"path": str(tmp_path / "repo")}], "platform": "gchat",
+                  "fields": {"audience": "1", "service_account": "{not json"}, "port": "9000"})  # fmt: skip
+    assert "not the JSON file" in bad["error"]
 
 
 def test_sign_in_runs_in_a_wide_terminal_so_the_token_is_not_wrapped():

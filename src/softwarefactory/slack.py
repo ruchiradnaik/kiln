@@ -40,7 +40,10 @@ def verify_signature(secret: str, headers: dict, body: bytes, now=time.time) -> 
 
 
 def _api(method: str, token: str, fields: dict) -> dict:
-    req = urllib.request.Request(API + method, urllib.parse.urlencode(fields).encode(), {"Authorization": f"Bearer {token}"})
+    head = (
+        {"Authorization": f"Bearer {token}"} if token else {}
+    )  # oauth.v2.access authenticates with the client id and secret instead
+    req = urllib.request.Request(API + method, urllib.parse.urlencode(fields).encode(), head)
     with net.urlopen(req, timeout=15) as r:  # noqa: S310 - fixed https URL
         out = json.load(r)
     if not out.get("ok"):

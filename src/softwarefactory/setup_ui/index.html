@@ -333,7 +333,16 @@ function seg(){$('seg').innerHTML=Object.entries(PLAT).map(([k,p])=>`<button ari
  const P=PLAT[plat];$('chat-fields').innerHTML=P.fields.map(f=>`<div><label class="label" for="f-${f.key}">${esc(f.label)}</label>`+
   (f.secret?`<div class="secret"><input id="f-${f.key}" type="password" autocomplete="off" spellcheck="false"><button class="iconbtn" onclick="peek('f-${f.key}',this)" aria-label="Show ${esc(f.label)}">${ic('eye')}</button></div>`
    :`<input id="f-${f.key}" spellcheck="false">`)+'</div>').join('')+
-  `<div><label class="label" for="f-port">Port to listen on</label><input id="f-port" value="8080" inputmode="numeric" style="width:120px"></div>`}
+  `<div><label class="label" for="f-port">Port to listen on</label><input id="f-port" value="8080" inputmode="numeric" style="width:120px"></div>`+
+  (plat=='slack'?`<div class="row"><button class="btn" onclick="slackCreate()">Create the Slack app, then Add to Slack</button></div>`:'')+
+  (plat=='teams'?`<div class="row"><button class="btn" onclick="teamsRegister()">Register the Teams bot</button></div>`:'')+
+  `<p class="hint" id="oneclick"></p>`}
+async function slackCreate(){const r=await api.slack_create($('f-public_url').value,$('f-config_token').value);
+ if(r.ok)window.open(r.install_url);  // Slack's own Allow page, the one click
+ $('oneclick').textContent=r.ok?'Slack app created. Allow it on the Slack page that opened; the hub stores the bot token.':r.error}
+async function teamsRegister(){$('oneclick').textContent='Registering with az...';const r=await api.teams_register($('f-public_url').value,$('f-group').value);
+ if(r.ok){$('f-app_id').value=r.app_id;$('f-tenant_id').value=r.tenant_id}
+ $('oneclick').textContent=r.ok?'Registered. Upload '+r.package+' in Teams once, as an admin.':r.error}
 function peek(id,b){const e=$(id);e.type=e.type=='password'?'text':'password';b.style.color=e.type=='text'?'var(--mint)':''}
 
 function body(){const fields={};for(const f of PLAT[plat].fields)fields[f.key]=$('f-'+f.key).value;

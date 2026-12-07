@@ -8,6 +8,7 @@ Not run against the real `claude setup-token` / `codex login` yet: how they prin
 from __future__ import annotations
 
 import fcntl
+import json
 import os
 import pty
 import re
@@ -19,7 +20,7 @@ import termios
 import threading
 from pathlib import Path
 
-from . import config, signin, wizard
+from . import config, onboard, signin, slack, wizard
 from .sandbox import runner
 
 TOKEN_RE = re.compile(r"sk-ant-oat01-[A-Za-z0-9_\-]+")
@@ -202,6 +203,11 @@ class Api:
         if plat == "gchat" and chat.get("space") and secs.get("webhook"):
             secs[wizard.webhook_env(chat["space"])] = secs.pop("webhook")
         secs.pop("webhook", None)
+        if sa := secs.get("FACTORY_GCHAT_SERVICE_ACCOUNT"):
+            try:
+                secs["FACTORY_GCHAT_SERVICE_ACCOUNT"] = json.dumps(json.loads(sa))  # one line, so it fits the secrets file
+            except ValueError:
+                return {"ok": False, "error": "the service account key is not the JSON file Google gave you"}
         tmp = self.cfg_path.with_suffix(".toml.new")
         tmp.write_text(text)
         try:
@@ -217,6 +223,44 @@ class Api:
             return {"ok": False, "error": str(exc)}
         tmp.replace(self.cfg_path)
         return {"ok": True, "path": str(self.cfg_path)}
+
+    # ---- one-click chat setup (onboard.py): nothing here returns a secret
+    def slack_create(self, body: dict) -> dict:
+        """Create the Slack app from the manifest with a configuration token, save its secrets, return the "Add to Slack" URL."""
+        public, tok = str(body.get("public_url", "")).strip(), str(body.get("config_token", "")).strip()
+        if not (public.startswith("https://") and tok):
+            return {"ok": False, "error": "need the hub's https URL and a Slack configuration token"}
+        try:
+            made = onboard.slack_create_app(tok, public, slack._api)
+            for k, v in made["secrets"].items():
+                self._remember(k, v)
+        except (OSError, KeyError, ValueError) as exc:
+            return {"ok": False, "error": f"Slack refused: {exc}"}
+        return {"ok": True, "install_url": made["install_url"]}
+
+    def teams_register(self, body: dict) -> dict:
+        """Register the app and the Azure Bot with `az`, save the secret, write the package zip for the admin-consent upload."""
+        public, group = str(body.get("public_url", "")).strip(), str(body.get("group", "")).strip()
+        if not (public.startswith("https://") and group and self.which("az")):
+            return {
+                "ok": False,
+                "error": "need the hub's https URL, an Azure resource group, and the az CLI signed in (az login)",
+            }
+
+        def run(argv):
+            p = self.execute(argv, capture_output=True, text=True, check=False, timeout=300)
+            return p.returncode, (p.stdout or "") + (p.stderr or "")
+
+        try:
+            made = onboard.teams_register(run, group, public)
+        except (RuntimeError, KeyError, ValueError) as exc:
+            return {"ok": False, "error": str(exc)}
+        for k, v in made["secrets"].items():
+            self._remember(k, v)
+        pkg = self.state_dir / "teams-app.zip"
+        pkg.parent.mkdir(parents=True, exist_ok=True)
+        pkg.write_bytes(onboard.teams_package(made["app_id"], public))
+        return {"ok": True, "app_id": made["app_id"], "tenant_id": made["tenant_id"], "package": str(pkg)}
 
     def start(self, _=None) -> dict:
         if not self.cfg_path.exists():
@@ -247,26 +291,31 @@ class Api:
 TUNNEL_FIELD = ("tunnel", "Cloudflare tunnel token (optional, keeps the public URL stable)", True, "FACTORY_TUNNEL_TOKEN")
 
 
+PUBLIC_FIELD = (
+    "public_url",
+    "Public URL of the hub (https://...)",
+    False,
+    None,
+)  # T12: the hub's own endpoint; a tunnel only to test
+
 # What each chat platform needs: (key, label, secret, secrets-file name). Secret fields are masked and never go into factory.toml.
 PLATFORMS = {
-    "gchat": ("Google Chat", [
-        "In Google Cloud, create a Chat app with an HTTP endpoint at https://YOUR-HOST/chat (a tunnel to this machine works).",
-        "Copy the Cloud project number into the first field.",
-        "In the space, add an incoming webhook under Apps and integrations, and paste its URL.",
-    ], [("audience", "Google Cloud project number", False, None), ("space", "Space id (after spaces/)", False, None),
-        ("webhook", "Space webhook URL", True, "webhook"), TUNNEL_FIELD]),
+    "gchat": ("Google Chat", [s.replace("<public_url>", "YOUR-HUB") for s in onboard.GCHAT_STEPS],
+        [PUBLIC_FIELD, ("audience", "Google Cloud project number", False, None),
+         ("service_account", "Service account key (the JSON file's contents)", True, "FACTORY_GCHAT_SERVICE_ACCOUNT"),
+         ("space", "Space id for scheduled posts (optional, after spaces/)", False, None), TUNNEL_FIELD]),
     "slack": ("Slack", [
-        "At api.slack.com/apps, create an app. Bot scopes: app_mentions:read, chat:write, users:read, users:read.email, im:history.",
-        "Event Subscriptions: request URL https://YOUR-HOST/slack/events, events app_mention and message.im. Install it.",
-        "Paste the signing secret (Basic Information) and the bot token (OAuth and Permissions).",
-    ], [("signing", "Signing secret", True, "FACTORY_SLACK_SIGNING_SECRET"), ("bot", "Bot token (xoxb-...)", True, "FACTORY_SLACK_BOT_TOKEN"),
+        "At api.slack.com/apps, under Your App Configuration Tokens, generate a token and paste it below.",
+        "Press Create the Slack app: the factory makes it with every scope and event set.",
+        "Press Add to Slack and allow it. The hub stores the bot token; invite the app to a channel.",
+    ], [PUBLIC_FIELD, ("config_token", "Slack configuration token (used once, not saved)", True, None),
         ("channel", "Channel id for scheduled posts (optional)", False, None), TUNNEL_FIELD]),
     "teams": ("Microsoft Teams", [
-        "In Azure, create an Azure Bot (single tenant), messaging endpoint https://YOUR-HOST/api/messages, Teams channel on.",
-        "Create a client secret on its app registration, then paste the app id, tenant id and secret below.",
-        "Upload the app to Teams and add it to your team.",
-    ], [("app_id", "Microsoft app id", False, None), ("tenant_id", "Tenant id", False, None),
-        ("password", "Client secret", True, "FACTORY_TEAMS_APP_PASSWORD"), ("conversation", "Conversation id for scheduled posts (optional)", False, None), TUNNEL_FIELD]),
+        "Sign in to Azure on this machine (az login) and name a resource group.",
+        "Press Register the Teams bot: the factory creates the app, the Azure Bot and the Teams channel.",
+        "Upload the app package it writes (teams-app.zip) in Teams, once, as an admin.",
+    ], [PUBLIC_FIELD, ("group", "Azure resource group", False, None), ("app_id", "Microsoft app id (filled in by Register)", False, None),
+        ("tenant_id", "Tenant id (filled in by Register)", False, None), ("conversation", "Conversation id for scheduled posts (optional)", False, None), TUNNEL_FIELD]),
 }  # fmt: skip
 
 
@@ -276,8 +325,10 @@ def collect(
     """The window's fields as the body `Api.save` takes: secret fields go to `secrets`, the rest to `chat`."""
     chat, secs = {"port": port}, {}
     for key, _label, secret, name in PLATFORMS[plat][2]:
-        if secret:
+        if secret and name:
             secs[name] = fields.get(key, "")
+        elif secret:
+            continue  # used once by a button (the Slack configuration token), never saved
         else:
             chat[key] = fields.get(key, "")
     answers = {"triggerers": people, "repos": [r for r in repos if r.get("path", "").strip()], "platform": plat, "chat": chat,
@@ -314,6 +365,12 @@ class Bridge:
 
     def build_sandbox(self) -> dict:
         return self._api.build_sandbox()
+
+    def slack_create(self, public_url: str, config_token: str) -> dict:
+        return self._api.slack_create({"public_url": public_url, "config_token": config_token})  # the page opens install_url
+
+    def teams_register(self, public_url: str, group: str) -> dict:
+        return self._api.teams_register({"public_url": public_url, "group": group})
 
     def save(self, b: dict) -> dict:
         body = collect(b.get("people", ""), b.get("repos", []), b.get("platform", "gchat"), b.get("fields", {}), b.get("port", "8080"),

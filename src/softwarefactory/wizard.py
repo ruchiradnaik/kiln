@@ -42,6 +42,8 @@ def render(a: dict) -> str:
             out.append(f"test_command = {json.dumps(r['test_command'].split())}")
     c = a.get("chat", {})
     out += ["", f"[{plat}]", f"port = {int(c.get('port') or 8080)}"]
+    if c.get("public_url"):
+        out.append(f"public_url = {_q(c['public_url'].rstrip('/'))}  # the hub's own https endpoint; chat platforms call it")
     if plat == "gchat":
         out.append(f"audience = {_q(str(c.get('audience', '')))}  # the Google Cloud project number of the Chat app")
         if c.get("space"):

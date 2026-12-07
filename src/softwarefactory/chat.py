@@ -8,7 +8,7 @@ import json
 import re
 import sys
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
@@ -117,6 +117,9 @@ class Platform:
     ops: Callable[[str], str]  # "<channel>/<thread>" for scheduled and incident posts named `x`, or "" when none is configured
     port: int = 8080
     host: str = "127.0.0.1"
+    get: dict = field(
+        default_factory=dict
+    )  # path -> (query dict) -> (status, page): browser redirects, e.g. Slack's "Add to Slack"
 
 
 class ThreadNotifier:
