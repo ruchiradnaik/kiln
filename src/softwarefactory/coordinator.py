@@ -190,7 +190,8 @@ class Coordinator:
         self._post(channel, thread, text)
 
 
-def serve(co: Coordinator, port: int = 8081, host: str = "127.0.0.1") -> ThreadingHTTPServer:
+def serve(co: Coordinator, port: int = 8081, host: str = "127.0.0.1", wf=None) -> ThreadingHTTPServer:
+    """`wf`: the multiplayer Workforce (workforce.py), whose piece operations are served next to the job queue."""
     ops: dict[str, Callable[[str, dict], object]] = {
         "lease": lambda who, b: co.lease(who),
         "heartbeat": lambda who, b: co.heartbeat(who, b["job"]),
@@ -204,6 +205,15 @@ def serve(co: Coordinator, port: int = 8081, host: str = "127.0.0.1") -> Threadi
         "audit": lambda who, b: co.audit_append(who, b["job"], b["event"], b["task"], b["actor"], float(b.get("cost", 0)), b.get("data", {})),
         "say": lambda who, b: co.say(who, b["job"], str(b["text"])[:3500]),
     }  # fmt: skip
+    if wf is not None:
+        ops |= {
+            "piece.checkpoint": lambda who, b: wf.checkpoint(who, b["job"], str(b["ref"])),
+            "piece.inbox": lambda who, b: wf.inbox(who, b["job"]),
+            "piece.change": lambda who, b: wf.request_change(who, b["job"], int(b["piece"]), str(b["text"])),
+            "piece.lease": lambda who, b: wf.lease_shared(who, b["job"], str(b["path"])),
+            "piece.done": lambda who, b: wf.done(who, b["job"]),
+            "migration": lambda who, b: wf.migration_number(str(b["repo"])),
+        }  # fmt: skip
 
     class H(BaseHTTPRequestHandler):
         def _reply(self, code: int, body) -> None:

@@ -163,3 +163,33 @@ def test_failing_integrated_checks_stop_for_a_person(wf, repo, started):
     wf.done("ben", jb)
     with pytest.raises(workforce.Halted, match="checks failed"):
         wf.integrate(f["id"], lambda wt: ["pytest: 1 failed"], lambda d, wt: None, lambda *a: "u")
+
+
+def test_a_worker_reaches_its_piece_over_http_and_only_its_own(wf, repo, started):
+    import threading
+    import urllib.error
+    import urllib.request
+
+    from softwarefactory import coordinator
+
+    _, ja, jb = started
+    server = coordinator.serve(wf.co, port=0, wf=wf)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    def call(tok, op, body):
+        req = urllib.request.Request(f"http://127.0.0.1:{server.server_address[1]}/w/{op}", json.dumps(body).encode(),
+                                     {"Authorization": f"Bearer {tok}"})  # fmt: skip
+        try:
+            with urllib.request.urlopen(req) as r:  # noqa: S310 - local test server
+                return r.status, json.load(r)
+        except urllib.error.HTTPError as e:
+            return e.code, json.load(e)
+
+    try:
+        ref = commit(repo, "piece/ana", {"app/csv_out.py": "x = 1\n"})
+        assert call("ta", "piece.checkpoint", {"job": ja, "ref": ref})[0] == 200
+        assert call("tb", "piece.inbox", {"job": jb})[1]["result"][0]["kind"] == "sync"
+        assert call("tb", "piece.checkpoint", {"job": ja, "ref": ref})[0] == 403  # ana's job, ben's token
+        assert call("ta", "migration", {"repo": "api"})[1]["result"] == 1
+    finally:
+        server.shutdown()

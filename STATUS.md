@@ -1,6 +1,6 @@
 # Status
 
-What is built, what is pending, and what has never been run live. Updated 2026-12-04. Decisions and their defaults are in
+What is built, what is pending, and what has never been run live. Updated 2026-12-07. Decisions and their defaults are in
 [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md).
 
 ## Done
@@ -26,6 +26,23 @@ repos, chat platform with steps, save, start. No terminal questions, no browser 
 **Coordinator API (slice 1 of the team split).** Shared task store, per-repo file claims, one audit chain and a job queue with leases, served
 to workers over HTTP. A worker can only act on the job it has leased.
 
+**Always-on twin ([PLAN_TWIN.md](PLAN_TWIN.md) phases 1-3).** A persona per twin, distilled on the person's device from transcript exports
+and thread logs, never quoting them (`persona.py`, refreshed by the weekly retro). Consent once at setup (`twins = [...]`), `twin pause|resume`.
+A message nobody addressed to the factory is read: "hand this to my twin" makes the writer's twin take the thread over; a feature or a bug
+fix is picked up, announced and built in the twin's own name, once per thread (`intake.py`). Review rounds happen on the PR: findings as a
+bot review comment marked as Codex's, fixes as commits, a clean review marks the PR ready; a person's "changes requested" feeds rework.
+
+**One-click chat setup (phase 4).** Slack app from a manifest plus "Add to Slack" (the hub stores the bot token at `/slack/oauth`); Teams via
+`az` plus the app package zip; Google Chat posts through the Chat API with a service account (no webhook per space). `public_url` is the
+hub's endpoint; the tunnel is for testing and self-hosting.
+
+**Vcs seam (phase 5).** `vcs.py`; GitHub implements it. Azure DevOps and Bitbucket wait until GitHub has run live.
+
+**Multiplayer ([PLAN_MULTIPLAYER.md](PLAN_MULTIPLAYER.md) M1-M4).** Coordinator state in SQL (`db.py`: SQLite, or Postgres with psycopg on the
+hub), several workers at once, takeover of a silent twin's piece. `workforce.py`: contract-first split, ownership-checked checkpoints merged
+into `factory/<feature>`, change requests to the owner, the revert safety net, single-writer leases, migration numbers, then one combined
+review and one draft PR with every person as co-author. Served to workers over the coordinator's HTTP API.
+
 **Ops.** Schedules (retro and others), diagnose, release notes, a triage bench, metrics, audit verify.
 
 **Docs.** INSTALL.md, README.md, SAFETY.md, SKILLS.md, OPEN_QUESTIONS.md, CHANGELOG.md. 185 tests pass.
@@ -47,6 +64,12 @@ rate limits, a PyPI release pipeline, TLS for the coordinator (put a proxy in fr
 **Phase 2.** Multiplayer: live view of a task and steering it mid-run.
 
 ## Never run live
+
+- Everything in PLAN_TWIN.md and PLAN_MULTIPLAYER.md: no live space, no live PR review rounds, no real Slack/Azure/Google setup, no
+  Postgres hub, no two real machines. The "done when" checks of both plans are still to do. Transcripts are read from exported files: the
+  Teams, Meet and Slack transcript APIs are not called. Only Slack reads plain channel messages and whole threads; Google Chat and Teams
+  apps only see messages that mention them, so the proactive twin and the platform read of a thread (OQ22) work on Slack only today.
+- The worker client (slice 2) does not call the workforce operations yet, and nothing starts a `split` from chat yet.
 
 - A full task with a real Claude login (needs you to sign in on your machine).
 - `claude setup-token` and `codex login` as driven by the setup wizard (how they print and prompt is from their docs). The Codex login on this
