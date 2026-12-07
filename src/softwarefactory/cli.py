@@ -13,6 +13,8 @@ from .audit import AuditLog
 from .gate import Gate
 from .tasks import TaskStore
 
+runners_workflow = ".github/workflows/factory-worker.yml"
+
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="factory")
@@ -36,6 +38,17 @@ def main(argv: list[str] | None = None) -> int:
     rl.add_argument("--since-days", type=float, default=7)
     pe = sub.add_parser("persona", help="refresh a twin's persona on this device from its transcripts and chat messages")
     pe.add_argument("person")
+    rn = sub.add_parser(
+        "runner", help="on your machine: run your twin's jobs on one-job GitHub Actions runners (FACTORY_WORKER_TOKEN)"
+    )
+    rn.add_argument("--coordinator", help="the hub's coordinator URL")
+    rn.add_argument(
+        "--runner-home", default=str(Path.home() / "actions-runner"), help="an unconfigured GitHub Actions runner install"
+    )
+    rn.add_argument("--print-workflow", action="store_true", help=f"print {runners_workflow} for the repo, then exit")
+    wk = sub.add_parser("work", help="inside a factory runner: do one leased job")
+    wk.add_argument("--job", required=True)
+    wk.add_argument("--coordinator", default="")
     sub.add_parser("tasks", help="list tasks and their state")
     sub.add_parser("metrics", help="merged without human edits, rework rounds, time to PR, escalation rate, cost")
     sub.add_parser("audit-verify", help="check the audit log's hash chain")
@@ -46,6 +59,11 @@ def main(argv: list[str] | None = None) -> int:
         from . import desktop
 
         return desktop.run(a.config)
+    if a.cmd == "runner" and a.print_workflow:
+        from . import runners
+
+        print(runners.workflow_yaml(), end="")
+        return 0
     if a.cmd == "sandbox-build":
         from .sandbox import runner
 
@@ -86,6 +104,26 @@ def main(argv: list[str] | None = None) -> int:
 
         print(release.notes(store.all(), _t.time() - a.since_days * 86400))
         return 0
+    if a.cmd in ("runner", "work"):
+        import os
+
+        from . import runners, worker
+
+        url = a.coordinator or os.environ.get("FACTORY_COORDINATOR_URL", "")
+        token = os.environ.get("FACTORY_WORKER_TOKEN", "")
+        if not (url and token):
+            print("factory: set --coordinator (or FACTORY_COORDINATOR_URL) and FACTORY_WORKER_TOKEN", file=sys.stderr)
+            return 2
+        c = worker.Client(url, token)
+        if a.cmd == "work":
+            from . import wiring
+
+            return worker.work(c, a.job, wiring.build(a.config)[3])
+        while True:
+            print(worker.serve_once(c, lambda enc: runners.run_once(enc, a.runner_home)), flush=True)
+            import time as _t
+
+            _t.sleep(10)
     if a.cmd == "persona":
         from . import engine, persona
 

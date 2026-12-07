@@ -44,9 +44,11 @@ class Coordinator:
         clock=time.time,
         db_url: str = "",
         parallel: int = 1,
+        hub=None,
     ):
         """`tokens`: secret token -> the person (login) whose worker holds it. `parallel`: jobs one person's worker may hold at once."""
         self.root, self.tokens, self._post, self._clock, self.parallel = Path(state_dir), tokens, post, clock, max(1, parallel)
+        self.hub = hub  # runners.Hub: mints the just-in-time runner a leased job runs on (None: workers run jobs directly)
         self.db = Db(db_url or f"sqlite:///{self.root / 'coordinator.db'}")
         self.audit = SqlAudit(self.db, clock)
         self.store = SqlTasks(self.db, self.audit, clock)
@@ -116,6 +118,15 @@ class Coordinator:
     def job(self, login: str, job_id: str) -> dict:
         with self._lock, self.db.tx() as c:
             return self._leased(c, login, job_id)
+
+    def runner(self, login: str, job_id: str) -> str:
+        """A one-job runner on this person's machine for the job they hold, and the worker workflow dispatched to it."""
+        self.job(login, job_id)
+        if self.hub is None:
+            raise Refused("this coordinator has no GitHub runner hub configured")
+        out = self.hub.jit(login, job_id)
+        self.audit.append("runner.jit", job_id, Actor("bot", "factory"), person=login)
+        return out
 
     def heartbeat(self, login: str, job_id: str) -> None:
         with self._lock, self.db.tx() as c:
@@ -194,6 +205,8 @@ def serve(co: Coordinator, port: int = 8081, host: str = "127.0.0.1", wf=None) -
     """`wf`: the multiplayer Workforce (workforce.py), whose piece operations are served next to the job queue."""
     ops: dict[str, Callable[[str, dict], object]] = {
         "lease": lambda who, b: co.lease(who),
+        "job": lambda who, b: co.job(who, b["job"]),
+        "runner": lambda who, b: co.runner(who, b["job"]),
         "heartbeat": lambda who, b: co.heartbeat(who, b["job"]),
         "complete": lambda who, b: co.complete(who, b["job"], bool(b.get("ok", True))),
         "task.save": lambda who, b: co.save_task(who, b["job"], b["task"]),
