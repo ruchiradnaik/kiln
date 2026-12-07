@@ -289,3 +289,8 @@ def test_a_failed_agent_says_why_in_one_line():
     assert str(pytest.raises(SandboxError, runner.parse_result, subprocess.CompletedProcess([], 2, "", "")).value).endswith(
         "status 2"
     )
+
+
+def test_each_call_records_its_cost_for_the_audit_log(tmp_path, ws):
+    r = make("triage", tmp_path, FakeEngine('{"result": "ok", "session_id": "s1", "total_cost_usd": 0.0421}'))
+    assert go(r, ws) == "ok" and r.sessions == [{"session": "s1", "cost_usd": 0.0421}]

@@ -26,7 +26,10 @@ from .worktrees import Worktrees
 
 SKILLS = Path(__file__).resolve().parent / "skills"
 READ_ONLY = ("Read", "Grep", "Glob")
-EDIT = ("Read", "Grep", "Glob", "Edit", "Write")
+# Build sessions may run the tests (the `verify` skill asks for evidence), and nothing else on the command line: Claude Code permission
+# rules scope Bash to pytest. A live run found the implementer BLOCKED without this. The sandbox has no network and no secrets either way.
+TESTS = ("Bash(python3 -m pytest:*)", "Bash(python -m pytest:*)", "Bash(pytest:*)")
+EDIT = ("Read", "Grep", "Glob", "Edit", "Write", *TESTS)
 
 
 class Notifier(Protocol):
@@ -269,7 +272,11 @@ class Pipeline:
                 return self._escalate(task, list(post.reasons))
             found = checks.run_all(files, diff, cfg.scope, cfg.external_checks, task.worktree, d.run)
             parsed = checks.parse_diff(diff)
-            new_tests = [p for p, f in parsed.items() if f["new"] and checks.TEST_FILE.search(p)]
+            new_tests = [  # a new test file, or an existing one that only gained tests (the plan skill allows both; tampering checks the rest)
+                p for p, f in parsed.items()
+                if checks.TEST_FILE.search(p) and not checks.NOT_SOURCE.search(p)
+                and (f["new"] or (not f["removed"] and any(checks.TEST_DEF.search(a) for a in f["added"])))
+            ]  # fmt: skip
             if kind == "bug" and cfg.test_command:
                 found.append(
                     checks.red_to_green(

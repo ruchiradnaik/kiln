@@ -6,7 +6,7 @@ import json
 import pytest
 from test_pipeline import IMPL, agents
 
-from softwarefactory import config
+from softwarefactory import config, pipeline
 from softwarefactory.agents import FakeAgent
 from softwarefactory.chat import Message, ThreadNotifier
 from softwarefactory.pipeline import Pipeline
@@ -95,7 +95,7 @@ def test_plain_words_go_straight_to_claude_code_and_a_pr_goes_through_review(rig
     (t,) = r.tasks()
     assert (
         t.state is State.CLAIMED
-        and chat.calls[0]["tools"] == ("Read", "Grep", "Glob", "Edit", "Write", "Skill")
+        and chat.calls[0]["tools"] == ("Read", "Grep", "Glob", "Edit", "Write", *pipeline.TESTS, "Skill")
         and chat.calls[0]["cwd"] == t.worktree
     )
     assert (

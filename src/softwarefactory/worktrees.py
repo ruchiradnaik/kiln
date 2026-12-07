@@ -34,14 +34,23 @@ class Worktrees:
         self.git("worktree", "add", "-b", branch, str(wt), base)
         return wt, branch
 
+    @staticmethod
+    def _scrub(wt: Path) -> None:
+        """Build output is never part of a change: bytecode and test caches are removed before anything is staged."""
+        for d in [*wt.rglob("__pycache__"), *wt.rglob(".pytest_cache")]:
+            if ".git" not in d.parts:
+                shutil.rmtree(d, ignore_errors=True)
+
     def diff(self, task_id: str, base: str) -> str:
         """Everything the task changed since `base`, new files included."""
         wt = self.path(task_id)
+        self._scrub(wt)
         self.git("add", "-A", cwd=wt)
         return self.git("diff", "--cached", "--no-color", base, cwd=wt)
 
     def files(self, task_id: str, base: str) -> list[str]:
         wt = self.path(task_id)
+        self._scrub(wt)
         self.git("add", "-A", cwd=wt)
         return [f for f in self.git("diff", "--cached", "--name-only", base, cwd=wt).splitlines() if f]
 

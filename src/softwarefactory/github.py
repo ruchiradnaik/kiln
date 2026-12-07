@@ -6,6 +6,7 @@ Nothing here can merge: it only reads who did."""
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 from collections.abc import Callable
@@ -17,7 +18,11 @@ Run = Callable[[list[str], str], tuple[int, str]]  # (argv, cwd) -> (returncode,
 
 
 def hostrun(argv: list[str], cwd: str) -> tuple[int, str]:
-    p = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, timeout=900, check=False)
+    from .sandbox.runner import NO_CACHE_ENV
+
+    p = subprocess.run(
+        argv, cwd=cwd, capture_output=True, text=True, timeout=900, check=False, env={**os.environ, **NO_CACHE_ENV}
+    )
     return p.returncode, (p.stdout or "") + (p.stderr or "")
 
 

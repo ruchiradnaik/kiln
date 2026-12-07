@@ -209,3 +209,31 @@ def test_red_to_green_is_enforced_for_bug_fixes_when_a_test_command_is_set(deps)
         deps, agents(review=FakeAgent(APPROVE), rework=FakeAgent(*[lambda cwd, n=n: (IMPL(n)(cwd), FIXED)[1] for n in (2, 3)]))
     )
     assert t.state is State.ESCALATED and any("red-to-green" in r for r in t.escalation)
+
+
+def test_bytecode_from_running_tests_never_enters_the_change(deps):
+    """Live run: pytest in the worktree wrote tests/__pycache__/*.pyc, which red-to-green took for a new test and git would have added."""
+    from softwarefactory import checks
+    from softwarefactory.sandbox.runner import NO_CACHE_ENV, sandbox_env
+
+    assert NO_CACHE_ENV.items() <= sandbox_env("http://p:1").items()
+    assert checks.NOT_SOURCE.search("tests/__pycache__/test_users.cpython-311.pyc") and not checks.NOT_SOURCE.search(
+        "tests/test_users.py"
+    )
+    wt, _ = deps.worktrees.create("t9", "main")
+    (wt / "tests" / "__pycache__").mkdir()
+    (wt / "tests" / "__pycache__" / "x.pyc").write_bytes(b"\0")
+    (wt / "tests" / "test_new.py").write_text("def test_x():\n    pass\n")
+    assert deps.worktrees.files("t9", "main") == ["tests/test_new.py"]
+
+
+def test_a_test_added_to_an_existing_test_file_counts_for_red_to_green(deps):
+    """Live run: the plan added the failing test to tests/test_users.py, and red-to-green said "the change adds no new test"."""
+    object.__setattr__(deps.cfg, "test_command", ("pytest",))
+    old = (deps.cfg.repo / "tests" / "test_users.py").read_text()
+    impl2 = writes(**{"app__users.py": "def get(i):\n    return {'id': i} if i else None\n",
+                      "tests__test_users.py": old + "\n\ndef test_missing():\n    assert get(0) is None\n"})  # fmt: skip
+    seen = []
+    deps.run = lambda argv, cwd: (seen.append(cwd) or (1 if "-base" in cwd else 0), "")  # red on base, green with the fix
+    t = run(deps, agents(implement=FakeAgent(impl2)))
+    assert t.state is State.IN_REVIEW and t.pr_url and any("-base" in c for c in seen)

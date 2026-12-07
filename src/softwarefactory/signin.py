@@ -35,6 +35,9 @@ def load(state_dir: str | Path, env=None) -> None:
 def save(state_dir: str | Path, name: str, value: str) -> Path:
     if not allowed(name) or not value.strip() or "\n" in value:
         raise ValueError(f"cannot save {name!r}")
+    v = value.strip()
+    if any(len(v) % k == 0 and v == v[: len(v) // k] * k for k in (2, 3, 4)):
+        raise ValueError(f"{name} looks pasted more than once; paste it once")  # a live sign-in saved one token three times over
     p = Path(state_dir) / FILE
     p.parent.mkdir(parents=True, exist_ok=True)
     data = {**_read(state_dir), name: value.strip()}

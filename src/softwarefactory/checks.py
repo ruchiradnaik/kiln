@@ -11,6 +11,9 @@ from pathlib import Path
 from .config import Scope
 
 TEST_FILE = re.compile(r"(^|/)(tests?|__tests__|spec)/|(^|/)test_[^/]*$|_test\.[a-z]+$|\.(test|spec)\.[a-z]+$", re.I)
+NOT_SOURCE = re.compile(
+    r"(^|/)(__pycache__|\.pytest_cache|node_modules)/|\.py[co]$"
+)  # build output: never a test, never part of a change
 ASSERTION = re.compile(r"\b(assert\w*|expect\s*\(|should\b|\.to(Be|Equal|Have)\w*)", re.I)
 SKIP = re.compile(
     r"@pytest\.mark\.(skip|xfail)|pytest\.(skip|xfail)\(|@unittest\.skip|\b(xit|xdescribe|xtest)\(|\.skip\(|t\.Skip\(|@Ignore|@Disabled",

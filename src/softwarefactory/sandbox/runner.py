@@ -108,6 +108,11 @@ def reviewer_auth(agent: str, env=None) -> str:
         return ""
 
 
+# Running tests must leave nothing in the worktree but the change: no bytecode, no pytest cache (a live run committed-to-be a .pyc and
+# fed it to the red-to-green check as a "new test").
+NO_CACHE_ENV = {"PYTHONDONTWRITEBYTECODE": "1", "PYTEST_ADDOPTS": "-p no:cacheprovider"}
+
+
 def sandbox_env(proxy_url: str) -> dict[str, str]:
     """Every variable the container gets with a value; the credential is added by name only (see `run_argv`)."""
     return {
@@ -118,6 +123,7 @@ def sandbox_env(proxy_url: str) -> dict[str, str]:
         "http_proxy": proxy_url,
         "NO_PROXY": "",  # explicitly empty: nothing bypasses the proxy
         "no_proxy": "",
+        **NO_CACHE_ENV,
         **QUIET_ENV,
     }
 
@@ -267,6 +273,7 @@ class SandboxRunner:
         self.role, self.image, self.env, self.agent, self.model = role, image, os.environ if env is None else env, agent, model
         self._exec, self._sleep, self._which, self._engine = execute, sleep, which, engine
         self.session_id = ""
+        self.sessions: list[dict] = []  # one entry per finished call, read by pipeline._Audited for the audit log's cost
 
     def engine(self) -> containers.Engine:
         if self._engine is None:
@@ -337,8 +344,11 @@ class SandboxRunner:
             if self.agent != "claude":
                 return parse_codex_result(proc)
             try:
-                self.session_id = str(json.loads(proc.stdout).get("session_id", ""))
-            except (json.JSONDecodeError, AttributeError, TypeError):
+                out = json.loads(proc.stdout)
+                self.session_id = str(out.get("session_id", ""))
+                # what the audit log charges this call (on a subscription, Claude Code's notional cost); a live run showed $0 without it
+                self.sessions.append({"session": self.session_id, "cost_usd": float(out.get("total_cost_usd") or 0)})
+            except (json.JSONDecodeError, AttributeError, TypeError, ValueError):
                 self.session_id = ""
             return parse_result(proc)
         finally:

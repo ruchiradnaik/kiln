@@ -4,6 +4,8 @@ import json
 import re
 import time
 
+import pytest
+
 from softwarefactory import config, desktop, signin, wizard
 
 
@@ -135,3 +137,11 @@ def test_a_new_sign_in_replaces_a_stale_token_for_the_factory_started_next(tmp_p
     assert api.paste_token({"token": "sk-ant-oat01-the-full-token"})["ok"]
     assert env["CLAUDE_CODE_OAUTH_TOKEN"] == "sk-ant-oat01-the-full-token"
     assert signin._read(api.state_dir)["CLAUDE_CODE_OAUTH_TOKEN"] == "sk-ant-oat01-the-full-token"
+
+
+def test_a_token_pasted_more_than_once_is_refused(tmp_path):
+    from softwarefactory import signin
+
+    with pytest.raises(ValueError, match="more than once"):
+        signin.save(tmp_path, "CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat01-abc" * 3)
+    signin.save(tmp_path, "CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat01-abc")
