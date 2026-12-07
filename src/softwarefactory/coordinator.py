@@ -4,14 +4,14 @@ names its person; with it, it can only touch the job it has leased:
 
     lease -> (task.save / claim / audit / say, while it works) -> complete
 
-shortcut: one coordinator process with one lock, state in files (the stores are not safe for two writers). Upgrade to a database when
-the coordinator must scale beyond one process."""
+State is in SQL (db.py): Postgres on the hosted hub, SQLite for tests and single-machine installs, so several workers, on several
+machines, run at once (PLAN_MULTIPLAYER.md M1). A piece of shared work can name a `pool` of twins: when its worker goes silent, another
+twin in the pool takes it over (M-Q7)."""
 
 from __future__ import annotations
 
 import hmac
 import json
-import os
 import sys
 import threading
 import time
@@ -22,13 +22,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from .actors import Actor
-from .audit import AuditLog
-from .claims import ClaimConflict, ClaimTable
-from .tasks import Task, TaskStore
+from .claims import ClaimConflict
+from .db import Db, SqlAudit, SqlClaims, SqlTasks
+from .tasks import Task
 from .triggers import Trigger
 
 LEASE_S = 120  # a worker that stops heartbeating loses its job to the queue
-KINDS = ("start",)  # what a job can ask a worker to do (slice 2 adds more)
+KINDS = ("start", "piece")  # start: a whole task; piece: one twin's part of a shared feature (M2)
 
 
 class Refused(PermissionError):
@@ -36,13 +36,21 @@ class Refused(PermissionError):
 
 
 class Coordinator:
-    def __init__(self, state_dir: str | Path, tokens: dict[str, str], post: Callable[[str, str, str], None], clock=time.time):
-        """`tokens`: secret token -> the person (login) whose worker holds it."""
-        self.root, self.tokens, self._post, self._clock = Path(state_dir), tokens, post, clock
-        self.audit = AuditLog(self.root / "audit.jsonl", clock)
-        self.store = TaskStore(self.root / "tasks", self.audit, clock)
+    def __init__(
+        self,
+        state_dir: str | Path,
+        tokens: dict[str, str],
+        post: Callable[[str, str, str], None],
+        clock=time.time,
+        db_url: str = "",
+        parallel: int = 1,
+    ):
+        """`tokens`: secret token -> the person (login) whose worker holds it. `parallel`: jobs one person's worker may hold at once."""
+        self.root, self.tokens, self._post, self._clock, self.parallel = Path(state_dir), tokens, post, clock, max(1, parallel)
+        self.db = Db(db_url or f"sqlite:///{self.root / 'coordinator.db'}")
+        self.audit = SqlAudit(self.db, clock)
+        self.store = SqlTasks(self.db, self.audit, clock)
         self._lock = threading.RLock()
-        (self.root / "jobs").mkdir(parents=True, exist_ok=True)
 
     # ---- who is calling
     def who(self, token: str) -> str:
@@ -51,67 +59,80 @@ class Coordinator:
                 return login
         raise Refused("unknown worker token")
 
-    # ---- the job queue
-    def _job_path(self, job_id: str) -> Path:
-        return self.root / "jobs" / f"{job_id}.json"
+    # ---- the job queue (one SQL transaction per change: two coordinators or two workers never hand out the same job)
+    @staticmethod
+    def _jobs(c) -> list[dict]:
+        return [json.loads(r[0]) for r in c.execute("SELECT body FROM jobs ORDER BY seq").fetchall()]  # arrival order
 
-    def _jobs(self) -> list[dict]:
-        out = [json.loads(p.read_text()) for p in (self.root / "jobs").glob("*.json")]
-        return sorted(out, key=lambda j: j["seq"])  # arrival order, even for jobs made in the same instant
+    @staticmethod
+    def _put(c, job: dict) -> None:
+        c.execute("UPDATE jobs SET body = ? WHERE id = ?", (json.dumps(job), job["id"]))
 
-    def _put(self, job: dict) -> None:
-        tmp = self._job_path(job["id"]).with_suffix(".tmp")
-        tmp.write_text(json.dumps(job))
-        os.replace(tmp, self._job_path(job["id"]))
-
-    def enqueue(self, assignee: str, kind: str, trigger: Trigger) -> str:
-        """Called by the chat service on the coordinator: this person's worker should do this."""
+    def enqueue(self, assignee: str, kind: str, trigger: Trigger, pool: list[str] | None = None, data: dict | None = None) -> str:
+        """Called on the coordinator: this person's worker should do this. `pool`: who may take it over if that worker goes silent."""
         if kind not in KINDS:
             raise ValueError(f"unknown job kind {kind}")
-        with self._lock:
-            job = {"seq": max((j["seq"] for j in self._jobs()), default=0) + 1, "id": uuid.uuid4().hex[:10], "assignee": assignee, "kind": kind, "state": "queued", "created": self._clock(),
-                   "lease_until": 0.0, "trigger": {**asdict(trigger), "actor": asdict(trigger.actor)}}  # fmt: skip
-            self._put(job)
+        with self._lock, self.db.tx() as c:
+            seq = self.db.next(c, "jobs")
+            job = {"seq": seq, "id": uuid.uuid4().hex[:10], "assignee": assignee, "kind": kind, "state": "queued", "created": self._clock(),
+                   "lease_until": 0.0, "pool": sorted({assignee, *(pool or [])}), "data": data or {},
+                   "trigger": {**asdict(trigger), "actor": asdict(trigger.actor)}}  # fmt: skip
+            c.execute("INSERT INTO jobs (id, seq, body) VALUES (?, ?, ?)", (job["id"], seq, json.dumps(job)))
             return job["id"]
 
     def lease(self, login: str) -> dict | None:
-        """The oldest job for this person that is queued, or whose worker stopped heartbeating. One job at a time per person."""
-        with self._lock:
-            now, mine = self._clock(), [j for j in self._jobs() if j["assignee"] == login]
-            if any(j["state"] == "leased" and j["lease_until"] > now for j in mine):
+        """The oldest job for this person that is queued, or whose worker stopped heartbeating; or a silent twin's piece from a pool this
+        person is in (a takeover, audited). At most `parallel` live leases per person."""
+        took = None
+        with self._lock, self.db.tx() as c:
+            now, jobs = self._clock(), self._jobs(c)
+            if sum(j["assignee"] == login and j["state"] == "leased" and j["lease_until"] > now for j in jobs) >= self.parallel:
                 return None
-            for j in mine:
-                if j["state"] in ("queued", "leased"):
+            for j in jobs:
+                mine = j["assignee"] == login and j["state"] == "queued"
+                stale = j["state"] == "leased" and j["lease_until"] <= now and login in j.get("pool", [j["assignee"]])
+                if mine or stale:
+                    if j["assignee"] != login:
+                        took = (j["id"], j["assignee"])
+                        j["assignee"] = login
                     j["state"], j["lease_until"] = "leased", now + LEASE_S
-                    self._put(j)
-                    return j
-            return None
+                    self._put(c, j)
+                    break
+            else:
+                return None
+        if took:
+            self.audit.append("job.takeover", j["trigger"]["key"], Actor("twin", login), job=took[0], frm=took[1])
+        return j
 
-    def _leased(self, login: str, job_id: str) -> dict:
-        try:
-            j = json.loads(self._job_path(job_id).read_text())
-        except (FileNotFoundError, ValueError):
-            raise Refused("no such job") from None
+    def _leased(self, c, login: str, job_id: str) -> dict:
+        row = c.execute("SELECT body FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        if not row:
+            raise Refused("no such job")
+        j = json.loads(row[0])
         if j["assignee"] != login or j["state"] != "leased" or j["lease_until"] <= self._clock():
             raise Refused("that job is not leased to you")
         return j
 
+    def job(self, login: str, job_id: str) -> dict:
+        with self._lock, self.db.tx() as c:
+            return self._leased(c, login, job_id)
+
     def heartbeat(self, login: str, job_id: str) -> None:
-        with self._lock:
-            j = self._leased(login, job_id)
+        with self._lock, self.db.tx() as c:
+            j = self._leased(c, login, job_id)
             j["lease_until"] = self._clock() + LEASE_S
-            self._put(j)
+            self._put(c, j)
 
     def complete(self, login: str, job_id: str, ok: bool = True) -> None:
-        with self._lock:
-            j = self._leased(login, job_id)
+        with self._lock, self.db.tx() as c:
+            j = self._leased(c, login, job_id)
             j["state"] = "done" if ok else "failed"
-            self._put(j)
+            self._put(c, j)
 
     # ---- state a worker may touch, only while it holds the job
     def save_task(self, login: str, job_id: str, task: dict) -> None:
         with self._lock:
-            j = self._leased(login, job_id)
+            j = self.job(login, job_id)
             key = j["trigger"]["key"]
             tk = (task.get("trigger") or {}).get("key", "")
             if not (tk == key or tk.startswith(key + "#")):
@@ -134,12 +155,12 @@ class Coordinator:
     def all_tasks(self) -> list[dict]:
         return [{**asdict(t), "state": t.state.value} for t in self.store.all()]
 
-    def _claims(self, repo: str) -> ClaimTable:
-        return ClaimTable(self.root / f"claims-{''.join(c for c in repo if c.isalnum() or c in '-_') or 'default'}.json")
+    def _claims(self, repo: str) -> SqlClaims:
+        return SqlClaims(self.db, repo or "default")
 
     def claim(self, login: str, job_id: str, repo: str, task_id: str, paths: list[str]) -> dict:
         with self._lock:
-            self._leased(login, job_id)
+            self.job(login, job_id)
             try:
                 self._claims(repo).claim(task_id, paths)
             except ClaimConflict as c:
@@ -148,7 +169,7 @@ class Coordinator:
 
     def release(self, login: str, job_id: str, repo: str, task_id: str) -> None:
         with self._lock:
-            self._leased(login, job_id)
+            self.job(login, job_id)
             self._claims(repo).release(task_id)
 
     def held(self, repo: str) -> dict:
@@ -156,7 +177,7 @@ class Coordinator:
 
     def audit_append(self, login: str, job_id: str, event: str, task_id: str, actor: dict, cost_usd: float, data: dict) -> dict:
         with self._lock:
-            self._leased(login, job_id)
+            self.job(login, job_id)
             if actor.get("kind") == "human" and actor.get("id") != login:
                 raise Refused("a worker can only record its own person as the human actor")
             return self.audit.append(event, task_id, Actor(actor["kind"], actor["id"]), cost_usd=cost_usd, **data)
@@ -164,7 +185,7 @@ class Coordinator:
     def say(self, login: str, job_id: str, text: str) -> None:
         """Only into the thread the job came from: a worker cannot post anywhere else."""
         with self._lock:
-            j = self._leased(login, job_id)
+            j = self.job(login, job_id)
             channel, _, thread = j["trigger"]["thread"].partition("/")
         self._post(channel, thread, text)
 
