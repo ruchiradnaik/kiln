@@ -8,13 +8,13 @@ import threading
 import time
 from pathlib import Path
 
-from . import config, engine, github, inbound, persona, platforms, schedule, tunnel
+from . import config, engine, github, inbound, persona, platforms, schedule, tunnel, vcs
 from . import twins as twinmod
 from .audit import AuditLog
 from .chat import ThreadNotifier
 from .claims import ClaimTable
 from .config import Config
-from .github import GhPublisher, hostrun
+from .github import hostrun
 from .knowledge import conventions_for
 from .pipeline import Deps, Pipeline
 from .service import Service
@@ -34,6 +34,7 @@ def build(cfg_path: str, env=None):
     """(cfg, service, platform, pipeline_for, store) from the config file and the environment."""
     env = os.environ if env is None else env
     cfg = config.load(cfg_path)
+    vcs.build(cfg, hostrun)  # an unsupported vcs fails at start, not at the first PR
     platform = platforms.build(cfg, env)
     audit = AuditLog(cfg.state_dir / "audit.jsonl")
     store = TaskStore(cfg.state_dir / "tasks", audit)
@@ -53,7 +54,7 @@ def build(cfg_path: str, env=None):
                     worktrees=Worktrees(c.repo, cfg.state_dir / "wt" / name),
                     agents=lambda role, c=c: engine.sandboxed_runner(role, c),
                     notify=ThreadNotifier(adapter),
-                    publisher=GhPublisher(hostrun, c.base_branch),
+                    publisher=vcs.build(c, hostrun),
                     run=hostrun,
                     conventions=lambda files, c=c: conventions_for(c.repo, files),
                 )
@@ -87,7 +88,7 @@ def tick(
 ) -> list[str]:
     """Everything that happens without a person: watch open PRs, start scheduled tasks that are due. The weekly retro also refreshes the
     twins' personas."""
-    out = github.watch_once(store, pipeline_for, run)
+    out = github.watch_once(store, pipeline_for, run, lambda repo: vcs.build(cfg, run))
     for s in schedule.due(cfg.schedules, store.all(), now()):
         ev = schedule.retro_evidence(store.all(), audit) if s.name == "retro" else ""
         trig = schedule.trigger_for(s, now(), ev)

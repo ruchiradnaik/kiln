@@ -59,6 +59,7 @@ class Config:
     reviewer_agent: str = "claude"  # "codex" reviews with a different model family than the implementer (OPEN_QUESTIONS Q5)
     reviewer_model: str | None = None
     chat_platform: str = "gchat"
+    vcs: str = "github"  # where PRs live: github (azure and bitbucket are planned, vcs.py)
     repos: dict[str, RepoCfg] = field(default_factory=dict)  # name -> repo; empty means just `repo`, named "default"
     spec_min_paths: int = 4  # a feature touching this many paths gets a one-page spec a person approves before planning
     schedules: tuple[Schedule, ...] = ()
@@ -104,6 +105,8 @@ def load(path: str | Path) -> Config:
         )
         for n, r in raw.get("repos", {}).items()
     }
+    if raw.get("vcs", "github") not in ("github", "azure", "bitbucket"):
+        raise ConfigError("vcs must be github, azure or bitbucket")
     agent = raw.get("reviewer_agent", "claude")
     if agent not in ("claude", "codex"):
         raise ConfigError("reviewer_agent must be claude or codex")
@@ -122,6 +125,7 @@ def load(path: str | Path) -> Config:
         reviewer_agent=agent,
         reviewer_model=raw.get("reviewer_model"),
         chat_platform=raw.get("chat_platform", "gchat"),
+        vcs=raw.get("vcs", "github"),
         repos=repos,
         spec_min_paths=int(raw.get("spec_min_paths", 4)),
         schedules=tuple(Schedule(**x) for x in raw.get("schedule", ())),

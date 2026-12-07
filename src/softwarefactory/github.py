@@ -68,6 +68,20 @@ class GhPublisher:
     def mark_ready(self, task: Task) -> None:
         self._ok(["gh", "pr", "ready", task.pr_url], task.worktree)
 
+    def view(self, url: str, cwd: str) -> dict | None:
+        """The PR as the watcher needs it, in the Vcs shape: state OPEN|MERGED|CLOSED, merged_by, ci, head, changes_at. None if unreadable."""
+        rc, out = self.run(["gh", "pr", "view", url, "--json", "state,mergedBy,statusCheckRollup,headRefOid,reviews"], cwd)
+        info = json.loads(out) if rc == 0 else None
+        if not isinstance(info, dict):
+            return None
+        return {
+            "state": info.get("state", ""),
+            "merged_by": (info.get("mergedBy") or {}).get("login", ""),
+            "ci": ci_result(info.get("statusCheckRollup", [])),
+            "head": info.get("headRefOid", ""),
+            "changes_at": changes_requested_at(info.get("reviews", [])),
+        }
+
 
 REVIEWER = "Codex review"  # T9: the bot posts, every comment says whose review it is
 
@@ -135,27 +149,24 @@ def ci_result(rollup: list[dict]) -> str:
     return "failed" if "failed" in states else "pending" if "pending" in states else "passed"
 
 
-def watch_once(store: TaskStore, pipeline_for, run: Run = hostrun) -> list[str]:
-    """One poll over every open PR. Returns what it did, for the log. Errors on one PR never stop the others."""
+def watch_once(store: TaskStore, pipeline_for, run: Run = hostrun, vcs_for=None) -> list[str]:
+    """One poll over every open PR. Returns what it did, for the log. Errors on one PR never stop the others. `vcs_for(repo)` is the
+    repo's Vcs (vcs.py); GitHub through `run` when not given."""
     done: list[str] = []
     for t in store.all():
         if t.state not in (State.IN_REVIEW, State.READY) or not t.pr_url:
             continue
         pl = pipeline_for(t.repo)
         try:
-            rc, out = run(
-                ["gh", "pr", "view", t.pr_url, "--json", "state,mergedBy,statusCheckRollup,headRefOid,reviews"],
-                str(pl.d.cfg.repo),
-            )
-            info = json.loads(out) if rc == 0 else None
-            if not isinstance(info, dict):
+            info = (vcs_for(t.repo) if vcs_for else GhPublisher(run, "")).view(t.pr_url, str(pl.d.cfg.repo))
+            if info is None:
                 continue
-            if t.head and info.get("headRefOid") and info["headRefOid"] != t.head and not t.human_edits:
+            if t.head and info["head"] and info["head"] != t.head and not t.human_edits:
                 t.human_edits = True  # someone pushed to the branch: not "merged without human edits"
                 store.save(t)
-            state = info.get("state")
+            state = info["state"]
             if state == "MERGED":
-                login = (info.get("mergedBy") or {}).get("login", "")
+                login = info["merged_by"]
                 if t.state is State.IN_REVIEW:
                     store.transition(t, State.READY, FACTORY)  # merged before CI was recorded
                 pl.record_merge(t.id, from_login(login))
@@ -164,13 +175,13 @@ def watch_once(store: TaskStore, pipeline_for, run: Run = hostrun) -> list[str]:
                 store.transition(t, State.CLOSED, FACTORY, reason="PR closed without merging")
                 pl.d.claims.release(t.id)
                 done.append(f"{t.id}: closed")
-            elif (asked := changes_requested_at(info.get("reviews", []))) > t.changes_at:
+            elif (asked := info["changes_at"]) > t.changes_at:
                 t.changes_at = asked
                 store.save(t)
                 pl.on_changes_requested(t.id)
                 done.append(f"{t.id}: changes requested")
             else:
-                res = ci_result(info.get("statusCheckRollup", []))
+                res = info["ci"]
                 if res != "pending" and res != t.ci:
                     t.ci = res
                     store.save(t)
