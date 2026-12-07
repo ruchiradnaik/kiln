@@ -1,10 +1,12 @@
-"""GitHub, through the `gh` CLI on the machine the factory runs on (its login, never the sandbox's): open the draft PR, then watch it. The
-watcher turns what happens on GitHub into task events: CI passed or failed, a person pushed to the branch, a person merged or closed.
+"""GitHub, through the `gh` CLI on the machine the factory runs on (its login, never the sandbox's; the GitHub App bot in a team install):
+open the draft PR, post each review round on it, mark it ready when the review is clean, then watch it. The watcher turns what happens on
+GitHub into task events: CI passed or failed, a person pushed to the branch, a person asked for changes, a person merged or closed.
 Nothing here can merge: it only reads who did."""
 
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from collections.abc import Callable
 
@@ -45,6 +47,79 @@ class GhPublisher:
             raise RuntimeError("gh did not print the PR url")
         return urls[-1]
 
+    def push(self, task: Task, message: str) -> None:
+        wt = task.worktree
+        self._ok(["git", "add", "-A"], wt)
+        rc, _ = self.run(["git", "diff", "--cached", "--quiet"], wt)
+        if rc != 0:  # something to commit
+            self._ok(["git", "-c", "user.name=factory", "-c", "user.email=factory@localhost", "commit", "-q", "-m", message], wt)
+        self._ok(["git", "push", "-q", "origin", task.branch], wt)
+        task.head = self._ok(["git", "rev-parse", "HEAD"], wt).strip()
+
+    def post_review(self, task: Task, rev, round_no: int) -> None:
+        self._ok(["gh", "pr", "review", task.pr_url, "--comment", "--body", review_body(rev, round_no)], task.worktree)
+
+    def unresolved(self, task: Task) -> list[str]:
+        owner, name, number = pr_parts(task.pr_url)
+        out = self._ok(["gh", "api", "graphql", "-f", f"query={UNRESOLVED}", "-F", f"owner={owner}", "-F", f"name={name}",
+                        "-F", f"number={number}"], task.worktree)  # fmt: skip
+        return parse_unresolved(json.loads(out))
+
+    def mark_ready(self, task: Task) -> None:
+        self._ok(["gh", "pr", "ready", task.pr_url], task.worktree)
+
+
+REVIEWER = "Codex review"  # T9: the bot posts, every comment says whose review it is
+
+UNRESOLVED = """query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) {
+  reviewThreads(first: 100) { nodes { isResolved comments(first: 1) { nodes { author { login } path body } } } }
+  reviews(last: 20, states: CHANGES_REQUESTED) { nodes { author { login } body submittedAt } } } } }"""
+
+
+def pr_parts(url: str) -> tuple[str, str, str]:
+    m = re.match(r"https://[^/]+/([^/]+)/([^/]+)/pull/(\d+)", url)
+    if not m:
+        raise ValueError(f"not a pull request url: {url}")
+    return m.group(1), m.group(2), m.group(3)
+
+
+def review_body(rev, round_no: int) -> str:
+    rows = [f"- `{f.id}` **{f.severity}** `{f.file or '-'}`: {f.summary}" for f in rev.findings] or ["No findings."]
+    return (
+        f"**{REVIEWER}**, round {round_no}: {rev.verdict}\n\n"
+        + "\n".join(rows)
+        + "\n\n_Posted by the factory bot for the reviewer._"
+    )
+
+
+def _bot(login: str) -> bool:
+    return login.lower().endswith("[bot]") or login == "factory"
+
+
+def parse_unresolved(d: dict) -> list[str]:
+    """People's open asks: unresolved threads (anyone's, ours are never threads) and "changes requested" review bodies by humans."""
+    pr = ((d.get("data") or {}).get("repository") or {}).get("pullRequest") or {}
+    out = []
+    for t in (pr.get("reviewThreads") or {}).get("nodes", []):
+        c = ((t.get("comments") or {}).get("nodes") or [{}])[0]
+        if not t.get("isResolved") and c.get("body"):
+            out.append(f"{(c.get('author') or {}).get('login', '?')} on {c.get('path', '-')}: {c['body'][:600]}")
+    for r in (pr.get("reviews") or {}).get("nodes", []):
+        who = (r.get("author") or {}).get("login", "")
+        if r.get("body") and not _bot(who):
+            out.append(f"{who} requested changes: {r['body'][:600]}")
+    return out
+
+
+def changes_requested_at(reviews: list[dict]) -> str:
+    """When a person last asked for changes (ISO time, sortable), or "": bots and the factory's own comments never count."""
+    times = [
+        r.get("submittedAt", "")
+        for r in reviews or []
+        if r.get("state") == "CHANGES_REQUESTED" and not _bot((r.get("author") or {}).get("login", ""))
+    ]
+    return max(times, default="")
+
 
 def ci_result(rollup: list[dict]) -> str:
     """passed | failed | pending, from `statusCheckRollup`. No checks at all counts as passed: the repo has no CI to wait for."""
@@ -69,7 +144,8 @@ def watch_once(store: TaskStore, pipeline_for, run: Run = hostrun) -> list[str]:
         pl = pipeline_for(t.repo)
         try:
             rc, out = run(
-                ["gh", "pr", "view", t.pr_url, "--json", "state,mergedBy,statusCheckRollup,headRefOid"], str(pl.d.cfg.repo)
+                ["gh", "pr", "view", t.pr_url, "--json", "state,mergedBy,statusCheckRollup,headRefOid,reviews"],
+                str(pl.d.cfg.repo),
             )
             info = json.loads(out) if rc == 0 else None
             if not isinstance(info, dict):
@@ -88,6 +164,11 @@ def watch_once(store: TaskStore, pipeline_for, run: Run = hostrun) -> list[str]:
                 store.transition(t, State.CLOSED, FACTORY, reason="PR closed without merging")
                 pl.d.claims.release(t.id)
                 done.append(f"{t.id}: closed")
+            elif (asked := changes_requested_at(info.get("reviews", []))) > t.changes_at:
+                t.changes_at = asked
+                store.save(t)
+                pl.on_changes_requested(t.id)
+                done.append(f"{t.id}: changes requested")
             else:
                 res = ci_result(info.get("statusCheckRollup", []))
                 if res != "pending" and res != t.ci:

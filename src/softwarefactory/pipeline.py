@@ -19,7 +19,7 @@ from .agents import AgentRunner
 from .audit import AuditLog
 from .claims import ClaimConflict, ClaimTable
 from .config import Config
-from .gate import Gate, combine
+from .gate import Decision, Gate, combine
 from .tasks import State, Task, TaskStore
 from .triggers import Trigger, may_trigger, twin_may_start
 from .worktrees import Worktrees
@@ -36,7 +36,19 @@ class Notifier(Protocol):
 
 class Publisher(Protocol):
     def open_draft_pr(self, task: Task, title: str, body: str) -> str:
-        """Push the task branch and open a DRAFT PR; return its URL. Never ready-for-review, never merged."""
+        """Push the task branch and open a DRAFT PR; return its URL. Never merged."""
+
+    def push(self, task: Task, message: str) -> None:
+        """Commit the worktree (if anything changed) and push it to the open PR's branch."""
+
+    def post_review(self, task: Task, rev: review.Review, round_no: int) -> None:
+        """The reviewer's findings as a PR review comment, posted by the bot identity and marked as the reviewer's (T9)."""
+
+    def unresolved(self, task: Task) -> list[str]:
+        """What people still want changed on the PR: unresolved review threads and "changes requested" reviews by humans."""
+
+    def mark_ready(self, task: Task) -> None:
+        """Draft -> ready for review. A clean review does only this: a person merges (T1)."""
 
 
 @dataclass
@@ -227,12 +239,15 @@ class Pipeline:
         return task
 
     # ---- implement / check / review / rework
-    def build(self, task: Task, text: str, plan: str, kind: str, pre) -> Task:
+    def build(self, task: Task, text: str, plan: str, kind: str, pre, feedback: str = "") -> Task:
+        """Implement, check, review, rework. Once the reviewer asks for changes, the draft PR opens and every round is on it: the
+        findings as a review comment, the fix as commits, the next review after them (PLAN_TWIN.md phase 3)."""
         d, cfg = self.d, self.d.cfg
-        wt, task.branch = d.worktrees.create(task.id, cfg.base_branch)
-        task.worktree = str(wt)
-        d.store.transition(task, State.CLAIMED, FACTORY, branch=task.branch)
-        feedback, last_review, owed = "", None, []
+        if not task.worktree:  # a person's "changes requested" reuses the PR's worktree
+            wt, task.branch = d.worktrees.create(task.id, cfg.base_branch)
+            task.worktree = str(wt)
+            d.store.transition(task, State.CLAIMED, FACTORY, branch=task.branch)
+        last_review, owed = None, []
         while True:
             role = "rework" if feedback else "implement"
             prompt = f"{stage_skills(role, kind, task.trigger['source'], task.trigger['key'])}\n\n## Task\n{triage.wrap_untrusted(text)}\n\n## Plan\n{plan}\n\n## Feedback to answer\n{feedback or '(none)'}"
@@ -269,6 +284,8 @@ class Pipeline:
             if not problems and owed and (bad := review.validate_rework(owed, answers)):
                 problems = [f"rework protocol: {b}" for b in bad]  # unanswered findings: another round, not a pass
             last_review = None
+            if not problems and task.pr_url:
+                d.publisher.push(task, f"Rework round {task.rework_rounds}")
             if not problems:
                 last_review = review.review(
                     self._agent(task, "review"), diff, d.evidence(task), d.conventions(files), task.worktree
@@ -284,6 +301,8 @@ class Pipeline:
                     return self._escalate(task, ["the reviewer asked for a person"])
                 owed = last_review.blocking
                 problems = [f"{f.id} [{f.severity}] {f.file}: {f.summary}" for f in owed]
+                if owed and not self._on_pr(task, post, diff, last_review):
+                    return task
             if not problems:
                 break
             if task.rework_rounds >= cfg.max_rework_rounds:
@@ -301,19 +320,62 @@ class Pipeline:
             return []
         return a if isinstance(a, list) else []
 
-    def _publish(self, task: Task, decision, diff: str, rev: review.Review) -> Task:
+    def _open(self, task: Task, decision, diff: str, summary: str) -> bool:
         d = self.d
-        summary = f"Blind review: {rev.verdict}, {len(rev.findings)} finding(s), none blocking."
         body = merge_brief.render(task.title, decision, diff, summary, task.rework_rounds, "(url below)")
         try:
             task.pr_url = d.publisher.open_draft_pr(task, task.title, body)
         except Exception as exc:  # noqa: BLE001 - no PR means nothing for a person to review: say so
-            return self._escalate(task, [f"could not open the draft PR: {type(exc).__name__}: {str(exc)[:200]}"])
+            self._escalate(task, [f"could not open the draft PR: {type(exc).__name__}: {str(exc)[:200]}"])
+            return False
         task.pr_opened = d.store._clock()
         d.store.save(task)
         d.audit.append("pr.opened", task.id, FACTORY, url=task.pr_url, draft=True)
+        return True
+
+    def _on_pr(self, task: Task, decision, diff: str, rev: review.Review) -> bool:
+        """A review that asks for changes goes on the PR (opened now if it is not yet), and the round is told in chat."""
+        d = self.d
+        if not task.pr_url:
+            if not self._open(task, decision, diff, "Blind review asked for changes; the rounds are on this PR."):
+                return False
+            d.notify.post(task, f"Draft PR opened: {task.pr_url}")
+        try:
+            d.publisher.post_review(task, rev, task.rework_rounds + 1)
+        except Exception as exc:  # noqa: BLE001 - the rework still has the findings; the PR just misses the comment
+            d.audit.append("review.post_failed", task.id, FACTORY, error=f"{type(exc).__name__}: {str(exc)[:200]}")
+        d.notify.post(
+            task, f"Review round {task.rework_rounds + 1}: {len(rev.blocking)} blocking finding(s), on the PR. Reworking."
+        )
+        return True
+
+    def _publish(self, task: Task, decision, diff: str, rev: review.Review) -> Task:
+        d = self.d
+        summary = f"Blind review: {rev.verdict}, {len(rev.findings)} finding(s), none blocking."
+        if task.pr_url:
+            d.publisher.push(task, "Rework")
+            d.publisher.post_review(task, rev, task.rework_rounds + 1)
+            d.publisher.mark_ready(task)  # a clean review only marks it ready: a person merges (T1)
+            d.audit.append("pr.ready", task.id, FACTORY, url=task.pr_url)
+        elif not self._open(task, decision, diff, summary):
+            return task
         d.notify.post(task, merge_brief.render(task.title, decision, diff, summary, task.rework_rounds, task.pr_url))
         return task
+
+    def on_changes_requested(self, task_id: str) -> Task:
+        """A person asked for changes on the PR: one more rework round from the PR's unresolved comments, in the same worktree, under
+        the same cap. A task whose worktree is gone goes to a person instead."""
+        d = self.d
+        t = d.store.get(task_id)
+        if not t.worktree or not Path(t.worktree).exists():
+            return self._escalate(t, ["a person asked for changes, and the task's worktree is gone"])
+        if t.rework_rounds >= d.cfg.max_rework_rounds:
+            return self._escalate(t, [f"a person asked for changes after the rework cap ({d.cfg.max_rework_rounds})"])
+        asks = d.publisher.unresolved(t)
+        d.notify.post(t, f"Changes requested on the PR; reworking ({len(asks)} comment(s)).")
+        d.store.transition(t, State.CLAIMED, FACTORY, reason="changes requested")
+        feedback = "\n".join(asks) + "\nAnswer each comment with a failing test plus a fix, or a reason."
+        return self.build(t, t.request, "(follow the PR comments)", "feature", Decision(False), feedback)
 
     # ---- direct chat: a person talks with Claude Code in a worktree; review and safety run when they ask for a PR
     def open_chat(self, trigger: Trigger) -> Task | None:
@@ -382,6 +444,7 @@ class Pipeline:
         require_human(actor, "merging")
         t = self.d.store.get(task_id)
         self.d.store.transition(t, State.MERGED, actor)
+        self.d.notify.post(t, f"Merged by {actor.id}: {t.pr_url}")
         self.d.claims.release(t.id)
         self.d.worktrees.remove(t.id)
         shutil.rmtree(self.d.cfg.state_dir / "sessions" / t.id, ignore_errors=True)  # a chat task's Claude Code sessions

@@ -46,12 +46,27 @@ class Chat:
 
 
 class Pub:
+    """The PR as the pipeline sees it: opened, pushed to, reviewed on, marked ready. `asks` are people's unresolved comments."""
+
     def __init__(self):
-        self.opened = []
+        self.opened, self.events, self.asks = [], [], []
 
     def open_draft_pr(self, task, title, body):
         self.opened.append((title, body))
+        self.events.append("open")
         return "https://example.test/pr/1"
+
+    def push(self, task, message):
+        self.events.append("push")
+
+    def post_review(self, task, rev, round_no):
+        self.events.append(f"review {round_no}: {rev.verdict}")
+
+    def unresolved(self, task):
+        return list(self.asks)
+
+    def mark_ready(self, task):
+        self.events.append("ready")
 
 
 @pytest.fixture

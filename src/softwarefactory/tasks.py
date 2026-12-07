@@ -65,6 +65,7 @@ class Task:
     awaiting: str = ""  # set on an escalation that a person's chat answer can resolve (questions, a spec to approve)
     head: str = ""  # the commit the factory pushed; a different head on the PR means a person pushed
     ci: str = ""  # last CI result reported: passed | failed
+    changes_at: str = ""  # when a person last asked for changes on the PR that the factory already reworked
 
 
 FILLER = {

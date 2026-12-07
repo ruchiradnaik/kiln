@@ -5,7 +5,7 @@ instruction the model usually follows, not an enforcement, so none of these rest
 
 | # | Rule | Enforced in | Test |
 |---|------|-------------|------|
-| 1 | A human merges every PR. Auto-merge is never on. | `config.load` rejects `auto_merge`; the pipeline opens **draft** PRs only and has no merge call; `TaskStore.transition` accepts `merged` only from a human actor | `test_rule1_*`, `test_a_task_goes_from_chat_to_a_draft_pr_and_only_a_human_merges_it` |
+| 1 | A human merges every PR. Auto-merge is never on. | `config.load` rejects `auto_merge`; the pipeline opens **draft** PRs, marks one ready for review only after a clean blind review (`gh pr ready`), and has no merge call; `TaskStore.transition` accepts `merged` only from a human actor | `test_rule1_*`, `test_a_task_goes_from_chat_to_a_draft_pr_and_only_a_human_merges_it` |
 | 2 | Infra, design and API contract changes go to humans. | `gate.py` (paths and diff content) and triage classes `infra`/`design`/`contract`; twins hand these over (`twins.debate`) | `test_hard_escalation_rules`, `test_triage_classes_*`, `test_twins_debate_*` |
 | 3 | Payment-related code is never changed without a human decision. | `gate.PAYMENT` runs on triage's predicted paths and again on the real diff | `test_hard_escalation_rules`, `test_the_real_diff_is_gated_again_*` |
 | 4 | One worktree and one fresh session per task; no session carries over. | `Worktrees.create` refuses an existing worktree; every agent call is a new session id (`pipeline._Audited`) | `test_every_agent_call_is_a_fresh_audited_session` |

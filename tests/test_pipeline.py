@@ -175,7 +175,10 @@ def test_the_rework_cap_hands_the_task_to_a_person(deps):
         rework=FakeAgent(*[lambda cwd, n=n: (IMPL(n)(cwd), FIXED)[1] for n in (2, 3, 4)]),
     )
     t = run(deps, a)
-    assert t.state is State.ESCALATED and "rework cap (2) reached" in t.escalation[0] and not deps.publisher.opened
+    assert t.state is State.ESCALATED and "rework cap (2) reached" in t.escalation[0]
+    assert (
+        deps.publisher.events[0] == "open" and "ready" not in deps.publisher.events
+    )  # the rounds are on a draft that stays a draft
     assert deps.claims.held() == {}
 
 
