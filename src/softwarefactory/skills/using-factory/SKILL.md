@@ -19,6 +19,7 @@ knows nothing else: no earlier stage, no chat history. If you were dispatched fo
 | build | `rework` | one answer per finding | every finding answered; disputes all round escalate |
 | review | `review` | findings (JSON), blind | blockers send it back, capped |
 | learn | `persona` | how one person works (JSON), never a quote | code drops any item that quotes the source |
+| intake | `intake` | feature, bug or other (JSON) for a message nobody addressed to the factory | a twin acts on feature and bug only, once per thread |
 | intake | `twin` | a discussion turn or a `PROPOSAL:` | the developer's consent, a capped thread, and the person's "go" |
 | chat | `chat` | a chat reply, edits in the conversation worktree, and an `OPEN_PR:` line when asked | the same gate, checks and blind review before a draft PR |
 | intake | `incident` | a reproduced, root-caused fix, as a draft PR | the same gate; incidents never auto-fix |

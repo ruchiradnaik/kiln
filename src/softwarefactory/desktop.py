@@ -270,7 +270,9 @@ PLATFORMS = {
 }  # fmt: skip
 
 
-def collect(people: str, repos: list[dict], plat: str, fields: dict[str, str], port: str, codex: bool, retro: bool) -> dict:
+def collect(
+    people: str, repos: list[dict], plat: str, fields: dict[str, str], port: str, codex: bool, retro: bool, twin: str = ""
+) -> dict:
     """The window's fields as the body `Api.save` takes: secret fields go to `secrets`, the rest to `chat`."""
     chat, secs = {"port": port}, {}
     for key, _label, secret, name in PLATFORMS[plat][2]:
@@ -279,7 +281,7 @@ def collect(people: str, repos: list[dict], plat: str, fields: dict[str, str], p
         else:
             chat[key] = fields.get(key, "")
     answers = {"triggerers": people, "repos": [r for r in repos if r.get("path", "").strip()], "platform": plat, "chat": chat,
-               "reviewer": "codex" if codex else "claude", "retro": retro}  # fmt: skip
+               "reviewer": "codex" if codex else "claude", "retro": retro, "twins": [twin.strip()] if twin.strip() else []}  # fmt: skip
     return {"answers": answers, "secrets": secs}
 
 
@@ -315,7 +317,7 @@ class Bridge:
 
     def save(self, b: dict) -> dict:
         body = collect(b.get("people", ""), b.get("repos", []), b.get("platform", "gchat"), b.get("fields", {}), b.get("port", "8080"),
-                       bool(b.get("codex")), bool(b.get("retro")))  # fmt: skip
+                       bool(b.get("codex")), bool(b.get("retro")), str(b.get("twin", "")))  # fmt: skip
         return self._api.save(body)
 
     def start(self) -> dict:

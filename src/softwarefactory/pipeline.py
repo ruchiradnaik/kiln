@@ -21,7 +21,7 @@ from .claims import ClaimConflict, ClaimTable
 from .config import Config
 from .gate import Gate, combine
 from .tasks import State, Task, TaskStore
-from .triggers import Trigger, may_trigger
+from .triggers import Trigger, may_trigger, twin_may_start
 from .worktrees import Worktrees
 
 SKILLS = Path(__file__).resolve().parent / "skills"
@@ -116,12 +116,18 @@ class Pipeline:
         """`ask`: a person's answer in the thread can resume this (questions, a spec). Hard stops never set it."""
         self.d.store.escalate(task, reasons, FACTORY, awaiting="answer" if ask else "")
         self.d.claims.release(task.id)
-        self.d.notify.post(task, "Needs a person: " + "; ".join(reasons))
+        who = f"{task.trigger['actor']} (this twin's person)" if task.trigger.get("source") == "twin" else "a person"
+        self.d.notify.post(
+            task, f"Needs {who}: " + "; ".join(reasons)
+        )  # T6: a twin's infra, design or contract change waits for its person
         return task
 
     # ---- entry
     def start(self, trigger: Trigger) -> Task | None:
-        if trigger.source == "chat" and not may_trigger(trigger.actor, self.d.cfg):
+        refused = (trigger.source == "chat" and not may_trigger(trigger.actor, self.d.cfg)) or (
+            trigger.source == "twin" and not twin_may_start(trigger.actor, self.d.cfg)
+        )
+        if refused:
             self.d.audit.append("trigger.refused", "-", trigger.actor, key=trigger.key)
             return None
         task, created = self.d.store.create(trigger, trigger.text.strip().splitlines()[0] if trigger.text.strip() else "(empty)")
@@ -208,10 +214,12 @@ class Pipeline:
             req = f"{SUBTASK} {str(x['request']).strip()}\n\n{SPEC_APPROVED}\n{spec}"
             self.start(
                 Trigger(
-                    "chat",
+                    "twin" if task.trigger["source"] == "twin" else "chat",
                     f"{task.trigger['key']}#{i}",
                     req,
-                    from_login(task.trigger["actor"]),
+                    Actor("twin", task.trigger["actor"])
+                    if task.trigger["source"] == "twin"
+                    else from_login(task.trigger["actor"]),
                     task.trigger["thread"],
                     task.repo,
                 )

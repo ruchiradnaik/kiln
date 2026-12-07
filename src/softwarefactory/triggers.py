@@ -10,7 +10,7 @@ from typing import Literal
 from .actors import Actor
 from .config import Config
 
-Source = Literal["chat", "issue", "incident", "schedule"]
+Source = Literal["chat", "issue", "incident", "schedule", "twin"]
 
 
 @dataclass(frozen=True)
@@ -51,6 +51,12 @@ def parse_command(text: str, bot: str = "factory") -> tuple[str, str] | None:
 def may_trigger(actor: Actor, cfg: Config) -> bool:
     """Only a listed person can start work from chat. A bot or a twin never can, and an empty list means nobody."""
     return actor.kind == "human" and actor.id in cfg.triggerers
+
+
+def twin_may_start(actor: Actor, cfg: Config) -> bool:
+    """An always-on twin starts work in its own name (labelled, never as its person), and only if its person may start work. The service
+    checks the person's consent; this checks the twin is one and that its person is on the list."""
+    return actor.kind == "twin" and actor.id in cfg.triggerers
 
 
 def incident_trigger(key: str, summary: str) -> Trigger:

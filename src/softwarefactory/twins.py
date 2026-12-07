@@ -32,9 +32,9 @@ class TwinProfile:
     conventions: tuple[str, ...] = ()
     preferences: tuple[str, ...] = ()
     chat_decisions: tuple[str, ...] = ()  # decisions this developer made in chat, kept current by the knowledge layer
-    persona: str = (
-        ""  # the persona profile's prompt text, filled per task on the person's device and never saved here (persona.py)
-    )
+    paused: bool = False  # `@factory twin pause`: consent stays, the twin stops acting until `resume`
+    # the persona's prompt text, filled per task on the person's device and never saved here (persona.py)
+    persona: str = ""
 
     @property
     def actor(self) -> Actor:
@@ -157,6 +157,13 @@ class TwinStore:
         p.consent = True
         self.root.mkdir(parents=True, exist_ok=True)
         self._path(p.developer).write_text(json.dumps({k: v for k, v in p.__dict__.items() if k != "persona"}, indent=1))
+        return p
+
+    def set_paused(self, dev: str, paused: bool) -> TwinProfile | None:
+        p = self.get(dev)
+        if p:
+            p.paused = paused
+            self.opt_in(p)
         return p
 
     def opt_out(self, dev: str) -> bool:

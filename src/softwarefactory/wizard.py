@@ -30,6 +30,10 @@ def render(a: dict) -> str:
         f"reviewer_agent = {_q(a['reviewer'])}  # a different model family than the implementer reviews",
         f"chat_platform = {_q(plat)}",
     ]
+    if a.get("twins"):
+        out.append(
+            f"twins = {json.dumps(a['twins'])}  # each person's own consent, given at setup: their twin is always on (`twin pause` stops it)"
+        )
     if a.get("reviewer_model"):
         out.append(f"reviewer_model = {_q(a['reviewer_model'])}")
     for r in a["repos"]:

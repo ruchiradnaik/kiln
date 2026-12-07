@@ -248,6 +248,9 @@ pre.log:empty{display:none}
    <div id="repos"></div>
    <div class="row" style="margin-top:12px"><button class="btn" onclick="addRepo()"><svg class="i"><use href="#i-plus"/></svg>Add repository</button></div>
    <label class="switch"><input type="checkbox" id="codex-rev"><span>Review with Codex<small>Needs the Codex sign-in from step 02.</small></span></label>
+   <label class="label" for="twin">Your twin</label>
+   <input id="twin" spellcheck="false" placeholder="you@example.com">
+   <p class="hint">Your own chat email, if you want a twin: it reads your team's threads, picks up features and bug fixes, and takes over when you hand a thread to it. It speaks as your twin, never as you, and asks you before infra, design or contract changes. Leave empty for no twin. <code style="font:11.5px var(--mono)">@factory twin pause</code> stops it for a while.</p>
    <label class="switch"><input type="checkbox" id="retro"><span>Weekly retro<small>Once a week, proposes changes to <code style="font:11.5px var(--mono)">.factory/conventions.md</code> for patterns seen twice or more.</small></span></label>
   </section>
 
@@ -336,7 +339,7 @@ function peek(id,b){const e=$(id);e.type=e.type=='password'?'text':'password';b.
 function body(){const fields={};for(const f of PLAT[plat].fields)fields[f.key]=$('f-'+f.key).value;
  return {people:$('people').value,repos:[...document.querySelectorAll('.repo')].map(r=>({path:r.querySelector('.rp').value,name:r.querySelector('.rn').value,
   description:r.querySelector('.rd').value,test_command:r.querySelector('.rt').value})),platform:plat,fields,port:$('f-port').value,
-  codex:$('codex-rev').checked,retro:$('retro').checked}}
+  codex:$('codex-rev').checked,retro:$('retro').checked,twin:$('twin').value}}
 function summary(){const b=body(),repos=b.repos.filter(r=>r.path.trim()),people=b.people.split(/[,\n]/).map(s=>s.trim()).filter(Boolean);
  const rows=[['Config',last?last.config:''],['People',people.length?people.join(', '):'none yet'],['Repos',repos.length?repos.map(r=>r.name||r.path.split('/').pop()).join(', '):'none yet'],
   ['Chat',PLAT[plat].name+' on port '+b.port],['Reviewer',b.codex?'Codex':'Claude'],['Secrets',Object.keys(b.fields).filter(k=>PLAT[plat].fields.find(f=>f.key==k).secret&&b.fields[k].trim()).length+' to save, masked']];

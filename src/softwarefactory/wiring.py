@@ -65,6 +65,7 @@ def build(cfg_path: str, env=None):
         cfg, adapter, pipeline_for, store, audit, twin_store,
         lambda: engine.sandboxed_runner("twin", cfg),
         lambda repo, dev: twinmod.build_profile(repo, dev, codeowners_of(repo)),
+        intake_agent=lambda: engine.sandboxed_runner("intake", cfg),
     )  # fmt: skip
     return cfg, service, platform, pipeline_for, store
 

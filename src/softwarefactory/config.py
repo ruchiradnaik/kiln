@@ -62,6 +62,7 @@ class Config:
     repos: dict[str, RepoCfg] = field(default_factory=dict)  # name -> repo; empty means just `repo`, named "default"
     spec_min_paths: int = 4  # a feature touching this many paths gets a one-page spec a person approves before planning
     schedules: tuple[Schedule, ...] = ()
+    twins: tuple[str, ...] = ()  # people who consented to an always-on twin at setup (PLAN_TWIN.md phase 2)
     chat: dict = field(default_factory=dict)  # the table named by chat_platform: [gchat], [slack] or [teams] (see platforms.py)
 
     def registry(self) -> dict[str, RepoCfg]:
@@ -124,5 +125,6 @@ def load(path: str | Path) -> Config:
         repos=repos,
         spec_min_paths=int(raw.get("spec_min_paths", 4)),
         schedules=tuple(Schedule(**x) for x in raw.get("schedule", ())),
+        twins=tuple(raw.get("twins", ())),
         chat=raw.get(raw.get("chat_platform", "gchat"), {}),
     )

@@ -23,9 +23,11 @@ instruction the model usually follows, not an enforcement, so none of these rest
 - **Fail closed.** An unreadable triage or review answer, a crashed agent, an unanswered finding, an unavailable claim: each ends as an
   escalation or a wait with reasons, never as a pass.
 - **Every action is audited**: who triggered it, the role, the session, the cost. The log is hash-chained (`factory audit-verify`).
-- **Twins talk first, then build what their person agreed to, labelled.** Every twin message reads `[twin of <developer>]`; a twin exists only
-  with its developer's own `@factory twin on` (and `off` deletes it). A twin starts a task only after that person replies `go` to its proposal,
-  and the task passes the same gate, checks and review as any other. Infra, design and contract decisions stay with humans.
+- **Twins act in their own name, labelled.** Every twin message reads `[twin of <developer>]`; a twin exists only with its developer's own
+  consent (`twins = [...]` at setup, or `@factory twin on`; `off` deletes it and its persona; `pause` stops it). An always-on twin may start a
+  feature or a bug fix it read in a thread, or a thread its person handed to it, as a task whose actor is the twin, never the person
+  (`triggers.twin_may_start`: only when its person may start work). The task passes the same gate, checks and review as any other; infra,
+  design and contract stops go to the twin's person, and a chat answer still cannot lift them.
 - **A chat answer cannot lift a hard stop.** An answer to a question starts a new task from the original request plus the answer; triage and the
   gate run again from scratch, and escalations from the gate are not resumable by chat at all.
 - **Requests to the chat endpoint are verified** before anything is read: Google Chat and Teams by RS256 JWT (signature, issuer, audience, expiry), Slack by HMAC signature with a five-minute window.

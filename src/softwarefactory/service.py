@@ -5,7 +5,10 @@ message. It holds no policy: who may start work is `triggers.may_trigger`, what 
     @factory go            -> approves the twin's proposal, or a spec the factory posted
     anything else          -> Claude Code, directly: one session per conversation in its own worktree (see `_talk`); asking it for a PR
                               runs the same gate, checks and blind review, then opens a draft PR
-    @factory twin on|off   -> the person's own opt-in; nobody else can turn a twin on for them
+    @factory twin on|off   -> the person's own opt-in; nobody else can turn a twin on for them (or `twins = [...]`, consent given at setup)
+    @factory twin pause|resume -> the person's always-on twin stops acting, and starts again
+    any other message      -> an always-on twin reads it: "hand this to my twin" makes the person's twin take the thread over; a feature
+                              or a bug fix is picked up by a twin, announced, and built (PLAN_TWIN.md phase 2)
 """
 
 from __future__ import annotations
@@ -17,9 +20,10 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from . import intake
 from . import persona as personamod
 from . import twins as twinmod
-from .actors import from_login
+from .actors import Actor, from_login
 from .agents import AgentRunner
 from .audit import AuditLog
 from .chat import ChatAdapter, Message
@@ -67,9 +71,11 @@ class Service:
         twin_agent: Callable[[], AgentRunner],
         make_profile: Callable[[str, str], twinmod.TwinProfile],
         clock: Callable[[], float] = time.time,
+        intake_agent: Callable[[], AgentRunner] | None = None,
     ):
         self.cfg, self.adapter, self.pipeline_for, self.store, self.audit = cfg, adapter, pipeline_for, store, audit
         self.twins, self.twin_agent, self.make_profile, self.clock = twins, twin_agent, make_profile, clock
+        self.intake_agent = intake_agent or twin_agent
 
     # ---- persistence of the pre-task conversation
     def _convo_path(self, key: str) -> Path:
@@ -88,9 +94,11 @@ class Service:
 
     # ---- entry
     def handle(self, msg: Message) -> None:
-        cmd = None if msg.user_is_bot else parse_command(msg.text)
-        if cmd is None:
+        if msg.user_is_bot:
             return
+        cmd = parse_command(msg.text)
+        if cmd is None:
+            return self._observe(msg)
         verb, rest = cmd
         key = f"{msg.platform}:{msg.channel}:{msg.thread}"
 
@@ -111,8 +119,26 @@ class Service:
         self._say(msg, key, rest, say)
 
     # ---- twin opt-in
+    def _twin(self, who: str) -> twinmod.TwinProfile | None:
+        """This person's twin: opted in in chat, or consented at setup (`twins`), its profile built on first use."""
+        p = self.twins.get(who)
+        if p is None and who in self.cfg.twins:
+            repo = next(iter(self.cfg.registry().values())).path
+            p = self.twins.opt_in(self.make_profile(str(repo), who))
+            self.audit.append("twin.opt_in", "-", from_login(who), owns=list(p.owns), at="setup")
+        return p
+
     def _twin_consent(self, msg: Message, arg: str, say) -> None:
         who = msg.user
+        if arg.lower() in ("pause", "resume"):
+            p = self.twins.set_paused(who, arg.lower() == "pause") if self._twin(who) else None
+            if not p:
+                return say("You have no twin. Consent is given at setup, or with `@factory twin on`.")
+            self.audit.append(f"twin.{arg.lower()}", "-", from_login(who))
+            return say(
+                f"[{p.actor.label}] "
+                + ("Paused: I will not pick anything up until `@factory twin resume`." if p.paused else "Back on.")
+            )
         if arg.lower() == "on":
             repo = next(iter(self.cfg.registry().values())).path  # shortcut: ownership read from the default repo only
             p = self.twins.opt_in(self.make_profile(str(repo), who))
@@ -126,10 +152,63 @@ class Service:
             self.audit.append("twin.opt_out", "-", from_login(who))
             say("Your twin is off and its profile is deleted.")
         else:
-            say("`@factory twin on` or `@factory twin off`: only for yourself.")
+            say("`@factory twin pause`, `resume`, `on` or `off`: only for yourself.")
 
     def _persona(self, who: str) -> str:
         return personamod.PersonaStore(self.cfg.state_dir / "personas").get(who).prompt()
+
+    # ---- the always-on twin (PLAN_TWIN.md phase 2)
+    def _observe(self, msg: Message) -> None:
+        """A message nobody addressed to the factory. A handoff wakes the writer's own twin; otherwise, once per thread, a twin classes it
+        and picks up a feature or a bug fix. shortcut: the writer's own twin, else the first active one, picks it up; choosing by
+        ownership of the files needs triage first."""
+        key = f"{msg.platform}:{msg.channel}:{msg.thread}"
+        if intake.is_handoff(msg.text):
+            prof = self._twin(msg.user)
+            if prof and not prof.paused:
+                self._handoff(msg, key, prof)
+            return
+        active = [
+            p
+            for p in (self._twin(w) for w in dict.fromkeys([msg.user, *self.cfg.twins, *(x.developer for x in self.twins.all())]))
+            if p and not p.paused
+        ]
+        if not active or self._load(key) or any(t.trigger["key"] == key for t in self.store.all()):
+            return  # no twin on, or this thread is already a conversation or a task: one pickup per thread
+        kind = intake.classify(self.intake_agent(), msg.text, str(self.cfg.repo))
+        self.audit.append("twin.intake", "-", from_login(msg.user), key=key, kind=kind)
+        if kind in intake.WORK:
+            prof = next((p for p in active if p.developer == msg.user), active[0])
+            self._act(prof, msg, key, msg.text, f"I see a {'bug fix' if kind == 'bug' else 'feature'} here")
+
+    def _handoff(self, msg: Message, key: str, prof: twinmod.TwinProfile) -> None:
+        """The twin reads the whole thread (through the platform where it can, OQ22) and carries on from it."""
+        lines = [f"{m.user}: {m.text}" for m in self.adapter.history(msg.channel, msg.thread) if not intake.is_handoff(m.text)]
+        thread = "\n".join(lines[-CHAT_TURNS:]) or msg.text
+        self._act(
+            prof, msg, key, f"Continue the work discussed in this thread.\n\n{thread}", f"{msg.user} handed this thread to me"
+        )
+
+    def _act(self, prof: twinmod.TwinProfile, msg: Message, key: str, text: str, why: str) -> None:
+        def say(t: str) -> None:
+            self.adapter.post(msg.channel, msg.thread, t)
+
+        actor = Actor("twin", prof.developer)
+        if prof.developer not in self.cfg.triggerers:
+            self.audit.append("trigger.refused", "-", actor, key=key)
+            return
+        repo = route(text, self.cfg) or (next(iter(self.cfg.registry())) if len(self.cfg.registry()) == 1 else "")
+        if not repo:
+            self._save(Convo(key, prof.developer, text, "", "repo"))
+            return say(f"[{actor.label}] {why}. {question(self.cfg)}")
+        prof.perform("build")
+        self.audit.append("twin.act", "-", actor, key=key, why=why, repo=repo)
+        first = msg.text.strip().splitlines()[0][:160] if msg.text.strip() else ""
+        say(
+            f'[{actor.label}] {why}: "{first}". I will build it in {repo} and post the PR here. Infra, design and contract changes wait for {prof.developer}.'
+        )
+        self._save(Convo(key, prof.developer, text, repo, "running"))
+        self.pipeline_for(repo).start(Trigger("twin", key, text, actor, f"{msg.channel}/{msg.thread}", repo))
 
     # ---- a new request
     def _build(self, msg: Message, key: str, text: str, say) -> None:
