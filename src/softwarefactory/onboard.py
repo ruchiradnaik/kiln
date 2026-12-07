@@ -27,7 +27,9 @@ SLACK_SCOPES = ("app_mentions:read", "chat:write", "users:read", "users:read.ema
 SLACK_EVENTS = ("app_mention", "message.channels", "message.im")
 GCHAT_STEPS = (
     "In Google Cloud console, pick or create a project and enable the Google Chat API.",
-    "IAM and Admin > Service accounts: create one (no roles needed), then Keys > Add key > JSON. Paste the file's contents below.",
+    "IAM and Admin > Service accounts: create one (no roles needed), then Keys > Add key > JSON. Paste the file's contents below. If your "
+    "organisation blocks key creation (iam.managed.disableServiceAccountKeyCreation, on by default for new ones), add an incoming "
+    "webhook to the space instead (Apps and integrations > Webhooks) and paste its URL; the factory then posts only into that space.",
     "Google Chat API > Configuration: app name and avatar, turn on 'Receive 1:1 messages' and 'Join spaces and group conversations'.",
     "Connection settings: HTTP endpoint URL <public_url>/chat. Authentication audience: Project Number.",
     "Visibility: the people or groups who may use it. Save, then add the app to a space and @mention it.",

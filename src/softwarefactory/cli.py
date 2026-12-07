@@ -75,7 +75,13 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd == "sandbox-build":
         from .sandbox import runner
 
-        return runner.build()
+        rc = runner.build()
+        if rc == 0 and Path(a.config).exists():  # then each repo that lists its dependencies gets its own image on top
+            for name, r in config.load(a.config).registry().items():
+                if r.sandbox_requirements:
+                    print(f"sandbox for {name}: {runner.repo_image(r.path)}", flush=True)
+                    rc = rc or runner.build_repo(r.path, r.sandbox_requirements)
+        return rc
     try:
         cfg = config.load(a.config)
     except config.ConfigError as exc:

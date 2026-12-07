@@ -220,7 +220,7 @@ class Service:
         self._begin(convo, msg, say)
 
     def _begin(self, convo: Convo, msg: Message, say) -> None:
-        if self.twins.get(convo.user):
+        if self._twin(convo.user):
             convo.phase = "twin"
             convo.transcript = [f"{convo.user}: {convo.request}"]
             self._twin_turn(convo, say)
@@ -236,7 +236,7 @@ class Service:
 
     # ---- the twin's turn
     def _twin_turn(self, convo: Convo, say) -> None:
-        prof = self.twins.get(convo.user)
+        prof = self._twin(convo.user)
         final = convo.replies >= self.cfg.twin_rounds
         repos = "\n".join(f"- {n}: {r.description}" for n, r in self.cfg.registry().items())
         prompt = (
@@ -286,7 +286,7 @@ class Service:
             return say("There is nothing waiting for a go in this thread.")
         if msg.user != convo.user:
             return say(f"Only {convo.user} can start this one.")
-        prof = self.twins.get(convo.user)
+        prof = self._twin(convo.user)
         if prof:
             prof.perform("build")  # a twin builds only what its person agreed to
             self.audit.append("twin.build", "-", prof.actor, key=key, by=msg.user)

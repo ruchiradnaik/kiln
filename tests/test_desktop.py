@@ -107,7 +107,7 @@ def test_setup_has_no_web_server_and_loads_nothing_from_the_network():
 def test_the_bridge_saves_and_never_hands_a_secret_back(tmp_path):
     b = desktop.Bridge(api(tmp_path))
     assert set(b.platforms()) == {"gchat", "slack", "teams"}
-    assert [f["key"] for f in b.platforms()["gchat"]["fields"] if f["secret"]] == ["service_account", "tunnel"]
+    assert [f["key"] for f in b.platforms()["gchat"]["fields"] if f["secret"]] == ["service_account", "webhook", "tunnel"]
     key = json.dumps(
         {"client_email": "f@p.iam", "private_key": "-----BEGIN PRIVATE KEY-----\nhunter2\n-----END PRIVATE KEY-----\n"}, indent=1
     )
@@ -145,3 +145,14 @@ def test_a_token_pasted_more_than_once_is_refused(tmp_path):
     with pytest.raises(ValueError, match="more than once"):
         signin.save(tmp_path, "CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat01-abc" * 3)
     signin.save(tmp_path, "CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat01-abc")
+
+
+def test_google_chat_falls_back_to_a_webhook_when_keys_are_blocked(tmp_path):
+    """Live setup: the organisation blocked service account key creation; the space webhook is the way in."""
+    b = desktop.Bridge(api(tmp_path))
+    r = b.save({"people": "a@x.io", "repos": [{"path": str(tmp_path / "repo"), "name": "api"}], "platform": "gchat",
+                "fields": {"audience": "123", "space": "AAQAZ_8NrJw", "webhook": "https://chat.googleapis.com/v1/spaces/AAQAZ_8NrJw/messages?key=k"},
+                "port": "9000"})  # fmt: skip
+    assert r["ok"], r
+    assert signin.saved(b._api.state_dir) == ["FACTORY_WEBHOOK_AAQAZ_8NRJW"]
+    assert 'AAQAZ_8NrJw = "FACTORY_WEBHOOK_AAQAZ_8NRJW"' in (tmp_path / "factory.toml").read_text()

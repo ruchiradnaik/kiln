@@ -294,3 +294,31 @@ def test_a_failed_agent_says_why_in_one_line():
 def test_each_call_records_its_cost_for_the_audit_log(tmp_path, ws):
     r = make("triage", tmp_path, FakeEngine('{"result": "ok", "session_id": "s1", "total_cost_usd": 0.0421}'))
     assert go(r, ws) == "ok" and r.sessions == [{"session": "s1", "cost_usd": 0.0421}]
+
+
+def test_a_repo_with_requirements_gets_its_own_sandbox_image(tmp_path):
+    """Live run: the implementer could not import fastapi; the repo's dependencies are baked into its own image."""
+    from softwarefactory import config, engine
+    from softwarefactory.sandbox import runner
+
+    repo = tmp_path / "demo-api"
+    repo.mkdir()
+    (repo / "requirements.txt").write_text("fastapi==0.1\n")
+    (repo / "requirements-dev.txt").write_text("-r requirements.txt\npytest\n")
+    built = []
+
+    class Eng:
+        def build(self, ctx, image, containerfile):
+            built.append((image, sorted(p.name for p in __import__("pathlib").Path(ctx).iterdir()), containerfile.read_text()))
+            return 0
+
+    assert runner.build_repo(repo, ("requirements-dev.txt",), engine=Eng()) == 0
+    image, files, cf = built[0]
+    assert image == "factory-sandbox-demo-api:latest" and files == ["Containerfile", "requirements-dev.txt", "requirements.txt"]
+    assert cf.startswith(f"FROM {runner.IMAGE}") and "-r /tmp/req/requirements-dev.txt" in cf
+    (tmp_path / "f.toml").write_text(f'[repos.api]\npath = "{repo}"\nsandbox_requirements = ["requirements-dev.txt"]\n')
+    c = config.load(tmp_path / "f.toml").for_repo("api")
+    assert engine.sandboxed_runner("implement", c).image == "factory-sandbox-demo-api:latest"
+    assert engine.sandboxed_runner("implement").image == runner.IMAGE
+    with pytest.raises(runner.SandboxError):
+        runner.build_repo(repo, ("../secrets.txt",), engine=Eng())

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -397,6 +398,39 @@ def check(execute=subprocess.run, which=shutil.which, image: str = IMAGE, env=No
     if not have:
         return False, f"image {image} is missing (run: factory sandbox-build)"
     return True, f"docker running, image {image} present; refused requests are logged in {log_dir(env) / 'blocked.log'}"
+
+
+def repo_image(repo: str | Path) -> str:
+    """The sandbox image of one repo whose dependencies are baked in (`sandbox_requirements`)."""
+    slug = re.sub(r"[^a-z0-9]+", "-", Path(repo).name.lower()).strip("-") or "repo"
+    return f"factory-sandbox-{slug}:latest"
+
+
+def build_repo(
+    repo: str | Path, requirements: tuple[str, ...], execute=subprocess.run, engine: containers.Engine | None = None
+) -> int:
+    """The base image plus this repo's own dependencies, installed while the image is built (the network is on for the build only;
+    the sandbox that runs on it still has none). A live run found the implementer could not import the app it was fixing."""
+    repo = Path(repo)
+    try:
+        eng = engine or containers.get_engine(execute=execute)
+        with tempfile.TemporaryDirectory(prefix="factory-sandbox-repo-") as ctx:
+            names = sorted(
+                {*requirements, *(p.name for p in repo.glob("requirements*.txt"))}
+            )  # `-r other.txt` needs its neighbours
+            for n in names:
+                if not (repo / n).is_file() or "/" in n or n.startswith("."):
+                    raise SandboxError(f"{repo / n} is not a requirements file at the top of the repo")
+                shutil.copy(repo / n, Path(ctx) / n)
+            installs = " ".join(f"-r /tmp/req/{n}" for n in requirements)
+            (Path(ctx) / "Containerfile").write_text(
+                f"FROM {IMAGE}\nUSER root\nRUN apt-get update && apt-get install -y --no-install-recommends python3-pip "
+                f"&& rm -rf /var/lib/apt/lists/*\nCOPY {' '.join(names)} /tmp/req/\n"
+                f"RUN python3 -m pip install --no-cache-dir --break-system-packages {installs} && rm -rf /tmp/req\n"
+            )
+            return eng.build(ctx, repo_image(repo), Path(ctx) / "Containerfile")
+    except containers.ContainerError as exc:
+        raise SandboxError(str(exc)) from None
 
 
 def build(execute=subprocess.run, image: str = IMAGE, engine: containers.Engine | None = None) -> int:

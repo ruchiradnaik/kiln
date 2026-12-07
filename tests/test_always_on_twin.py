@@ -179,3 +179,11 @@ def test_slack_passes_plain_channel_messages_once_and_reads_whole_threads():
         ("sam@x.io", "hi", False),
         ("factory", "yo", True),
     ]
+
+
+def test_consent_at_setup_also_makes_the_twin_discuss_a_build_request(on, deps):
+    """Live run: with `twins = [...]` and no `twin on`, `@factory build` skipped the twin and went straight to the pipeline."""
+    r = on()
+    r.twin.answers.append("Should a cart with no shipping add 0, or be refused?")
+    out = r.say("@factory build fix the 500 on GET /carts/{id}/total")
+    assert out.startswith("[twin of ruchir]") and r.tasks() == []

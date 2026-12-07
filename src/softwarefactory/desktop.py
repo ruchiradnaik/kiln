@@ -302,8 +302,9 @@ PUBLIC_FIELD = (
 PLATFORMS = {
     "gchat": ("Google Chat", [s.replace("<public_url>", "YOUR-HUB") for s in onboard.GCHAT_STEPS],
         [PUBLIC_FIELD, ("audience", "Google Cloud project number", False, None),
-         ("service_account", "Service account key (the JSON file's contents)", True, "FACTORY_GCHAT_SERVICE_ACCOUNT"),
-         ("space", "Space id for scheduled posts (optional, after spaces/)", False, None), TUNNEL_FIELD]),
+         ("service_account", "Service account key (the JSON file's contents), or leave empty and use a space webhook", True, "FACTORY_GCHAT_SERVICE_ACCOUNT"),
+         ("space", "Space id (after spaces/): scheduled posts, and the space the webhook belongs to", False, None),
+         ("webhook", "Space webhook URL (when your organisation blocks service account keys)", True, "webhook"), TUNNEL_FIELD]),
     "slack": ("Slack", [
         "At api.slack.com/apps, under Your App Configuration Tokens, generate a token and paste it below.",
         "Press Create the Slack app: the factory makes it with every scope and event set.",

@@ -29,6 +29,7 @@ class RepoCfg:
     description: str = ""
     test_command: tuple[str, ...] = ()
     external_checks: tuple[tuple[str, ...], ...] = ()
+    sandbox_requirements: tuple[str, ...] = ()  # requirements files baked into this repo's own sandbox image (sandbox-build)
 
 
 @dataclass(frozen=True)
@@ -77,6 +78,7 @@ class Config:
     logs: tuple[LogSource, ...] = ()  # [[logs]]: what the self-healing watcher tails
     incidents_per_hour: int = 3  # at most this many incident tasks open per hour, whatever the logs say
     incident_cooldown_s: int = 3600  # the same incident opens again only after this long
+    sandbox_requirements: tuple[str, ...] = ()  # set by for_repo: the repo's requirements files, so its sandbox can run its tests
     twins: tuple[str, ...] = ()  # people who consented to an always-on twin at setup (PLAN_TWIN.md phase 2)
     chat: dict = field(default_factory=dict)  # the table named by chat_platform: [gchat], [slack] or [teams] (see platforms.py)
 
@@ -89,8 +91,9 @@ class Config:
             return self
         r = self.registry()[name]
         return replace(
-            self, repo=r.path, base_branch=r.base_branch, test_command=r.test_command, external_checks=r.external_checks
-        )
+            self, repo=r.path, base_branch=r.base_branch, test_command=r.test_command, external_checks=r.external_checks,
+            sandbox_requirements=r.sandbox_requirements,
+        )  # fmt: skip
 
 
 def load(path: str | Path) -> Config:
@@ -116,6 +119,7 @@ def load(path: str | Path) -> Config:
             r.get("description", ""),
             tuple(r.get("test_command", ())),
             tuple(tuple(c) for c in r.get("external_checks", ())),
+            tuple(r.get("sandbox_requirements", ())),
         )
         for n, r in raw.get("repos", {}).items()
     }
