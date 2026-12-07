@@ -31,15 +31,8 @@ def codeowners_of(repo: str | Path) -> list:
     return []
 
 
-def build(cfg_path: str, env=None):
-    """(cfg, service, platform, pipeline_for, store) from the config file and the environment."""
-    env = os.environ if env is None else env
-    cfg = config.load(cfg_path)
-    vcs.build(cfg, hostrun)  # an unsupported vcs fails at start, not at the first PR
-    platform = platforms.build(cfg, env)
-    audit = AuditLog(cfg.state_dir / "audit.jsonl")
-    store = TaskStore(cfg.state_dir / "tasks", audit)
-    adapter = platform.adapter
+def make_pipelines(cfg: Config, store: TaskStore, audit: AuditLog, adapter):
+    """`pipeline_for(repo name)`: one Pipeline per registered repo, posting through `adapter`."""
     pipelines: dict[str, Pipeline] = {}
 
     def pipeline_for(name: str) -> Pipeline:
@@ -61,6 +54,38 @@ def build(cfg_path: str, env=None):
                 )
             )
         return pipelines[name]
+
+    return pipeline_for
+
+
+def build_worker(cfg_path: str, say):
+    """A worker's pipelines (`factory work`): no chat platform and no chat secrets on the machine; posts go through the coordinator,
+    which only lets them into the job's own thread."""
+    cfg = config.load(cfg_path)
+    audit = AuditLog(cfg.state_dir / "audit.jsonl")
+
+    class ViaCoordinator:
+        platform = "coordinator"
+
+        def post(self, channel, thread, text):
+            say(text)
+
+        def history(self, channel, thread):
+            return []
+
+    return make_pipelines(cfg, TaskStore(cfg.state_dir / "tasks", audit), audit, ViaCoordinator())
+
+
+def build(cfg_path: str, env=None):
+    """(cfg, service, platform, pipeline_for, store) from the config file and the environment."""
+    env = os.environ if env is None else env
+    cfg = config.load(cfg_path)
+    vcs.build(cfg, hostrun)  # an unsupported vcs fails at start, not at the first PR
+    platform = platforms.build(cfg, env)
+    audit = AuditLog(cfg.state_dir / "audit.jsonl")
+    store = TaskStore(cfg.state_dir / "tasks", audit)
+    adapter = platform.adapter
+    pipeline_for = make_pipelines(cfg, store, audit, adapter)
 
     twin_store = twinmod.TwinStore(cfg.state_dir / "twins")
     service = Service(

@@ -29,17 +29,86 @@ def test_the_hub_mints_a_one_job_runner_for_one_person_and_dispatches_the_workfl
         runners.Hub(lambda argv: (0, "{}"), "o/r").jit("a", "j")
     with pytest.raises(ValueError):
         runners.Hub(gh_fake([]), "not a repo")
-    with pytest.raises(PermissionError, match="OQ1"):
-        runners.Hub(gh_fake([]), "o/r").hosted("a", "j")
 
 
-def test_the_workflow_runs_only_on_the_named_persons_runner_with_read_only_contents():
+def test_the_workflow_runs_on_the_persons_runner_or_hosted_with_that_persons_own_secret():
     y = runners.workflow_yaml()
     assert (
-        'runs-on: [self-hosted, "${{ inputs.runner }}"]' in y
-        and "contents: read" in y
-        and 'factory work --job "${{ inputs.job }}"' in y
+        """fromJSON(format('["self-hosted","{0}"]', inputs.runner))""" in y and "'ubuntu-latest'" in y and "contents: read" in y
     )
+    assert "secrets[format('FACTORY_CLAUDE_TOKEN_{0}', inputs.owner)]" in y and 'factory work --job "${{ inputs.job }}"' in y
+    assert runners.secret_names("ana@x.io") == ("FACTORY_CLAUDE_TOKEN_ANA_X_IO", "FACTORY_WORKER_TOKEN_ANA_X_IO")
+
+
+def test_tokens_are_stored_on_stdin_never_on_the_command_line():
+    calls = []
+    names = runners.store_tokens(lambda argv, v: calls.append((argv, v)) or (0, ""), "o/r", "ana@x.io", "tok-claude-1", "wt-1")
+    assert names == ["FACTORY_CLAUDE_TOKEN_ANA_X_IO", "FACTORY_WORKER_TOKEN_ANA_X_IO"]
+    assert all(v not in " ".join(argv) for argv, v in calls) and calls[0][0][:3] == ["gh", "secret", "set"]
+    with pytest.raises(ValueError):
+        runners.store_tokens(lambda argv, v: (0, ""), "o/r", "ana", "", "wt")
+
+
+def incident(key="incident:api:/x:abc"):
+    from softwarefactory.actors import FACTORY
+    from softwarefactory.triggers import Trigger
+
+    return Trigger("incident", key, "3 500s on /x", FACTORY, "C1/ops", "api")
+
+
+def secrets_gh(calls, stored):
+    def run(argv):
+        calls.append(argv)
+        if "actions/secrets/" in argv[2]:
+            return (0, "{}") if argv[2].rsplit("/", 1)[1] in stored else (1, "Not Found")
+        return 0, ""
+
+    return run
+
+
+def test_an_incident_goes_hosted_only_when_its_owners_machine_is_offline_and_a_token_is_stored(tmp_path):
+    NOW[0] = 1000.0
+    calls = []
+    hub = runners.Hub(secrets_gh(calls, {"FACTORY_CLAUDE_TOKEN_A_X_IO", "FACTORY_WORKER_TOKEN_A_X_IO"}), "o/r")
+    co = Coordinator(tmp_path, {"tok-a": "a@x.io"}, lambda *a: None, lambda: NOW[0], hub=hub)
+    co.lease("a@x.io")  # a's machine asked for work just now
+    j = co.enqueue("a@x.io", "start", incident())
+    NOW[0] += 600
+    assert co.fallback(900) == []  # not quiet long enough
+    assert co.lease("a@x.io")["id"] == j  # the machine is alive: it takes the incident itself
+    co.complete("a@x.io", j)
+    chat = co.enqueue("a@x.io", "start", trig("k:chat"))
+    k = co.enqueue("a@x.io", "start", incident("incident:api:/y:def"))
+    NOW[0] += 2000  # the machine went quiet
+    assert co.fallback(900) == [f"{k}: hosted run for a@x.io"]
+    assert "inputs[runner]=github-hosted" in calls[-1] and "inputs[owner]=A_X_IO" in calls[-1]
+    assert co.job("a@x.io", k)["data"]["hosted"] and any(e["event"] == "runner.hosted" for e in co.audit.read())
+    assert co.fallback(900) == [] and chat  # a chat job is never sent to a hosted runner
+
+
+def test_no_stored_token_means_the_incident_waits_for_a_machine_and_is_not_retried(tmp_path):
+    NOW[0] = 1000.0
+    calls = []
+    co = Coordinator(
+        tmp_path, {"tok-b": "b@x.io"}, lambda *a: None, lambda: NOW[0], hub=runners.Hub(secrets_gh(calls, set()), "o/r")
+    )
+    j = co.enqueue("b@x.io", "start", incident())
+    NOW[0] += 2000
+    assert co.fallback(900) == [f"{j}: waits for a machine (PermissionError)"]
+    n = len(calls)
+    assert co.fallback(900) == [] and len(calls) == n
+    assert co.lease("b@x.io")["id"] == j  # the owner's machine picks it up when it is back
+
+
+def test_a_hosted_run_completes_its_own_job(tmp_path):
+    NOW[0] = 1000.0
+    hub = runners.Hub(secrets_gh([], {"FACTORY_CLAUDE_TOKEN_A_X_IO", "FACTORY_WORKER_TOKEN_A_X_IO"}), "o/r")
+    co = Coordinator(tmp_path, {"tok-a": "a@x.io"}, lambda *a: None, lambda: NOW[0], hub=hub)
+    j = co.enqueue("a@x.io", "start", incident())
+    NOW[0] += 2000
+    co.fallback(900)
+    assert worker.work(local(co), j, lambda repo: type("P", (), {"start": lambda self, t: object()})()) == 0
+    assert co.lease("a@x.io") is None  # done, never offered again
 
 
 def test_a_runner_starts_from_a_fresh_copy_that_is_deleted_after(tmp_path):

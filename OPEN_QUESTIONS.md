@@ -8,6 +8,10 @@ Decisions the plan leaves open, plus the ones building the base turned up. Each 
    through in the thread (capped at `twin_rounds`), posts one `PROPOSAL:`, and builds only when that person replies `go`
    (`TwinProfile.perform("build")`, audited as `twin.build`). It still cannot approve, merge, commit or push, and it never decides infra,
    design or contract changes. Not built: a twin acting while its person is offline and nobody says `go`.
+   **Decided 2026-12-07: the offline fallback uses the incident owner's own token.** Work runs on just-in-time self-hosted runners on the
+   person's machine (`runners.py`); when that machine has not asked for work for 15 minutes, an *incident* (only) runs on a GitHub-hosted
+   runner with the Claude and worker tokens its owner stored as repo secrets themselves (`factory hosted-token --yes`). No stored token:
+   it waits for a machine. Risk the owner accepts: anyone who can edit the repo's workflows can use those secrets.
 2. ~~First customer~~ **Decided: an open-source package other teams install, for solo developers and for teams alike** (INSTALL.md, `factory init`).
    Hosted and enterprise-on-Teams are out. Also decided:  the factory
    knows which repo to work on (`[repos.<name>]` with a description, `repos.route`): named in the request, or the only one, or it asks.

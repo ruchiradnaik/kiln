@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -18,7 +19,7 @@ runners_workflow = ".github/workflows/factory-worker.yml"
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="factory")
-    p.add_argument("-c", "--config", default="factory.toml")
+    p.add_argument("-c", "--config", default=os.environ.get("FACTORY_CONFIG") or "factory.toml")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("doctor", help="config valid, git present, OrbStack/Docker answers and the sandbox image exists")
     sub.add_parser("sandbox-build", help="build the sandbox image (Claude Code + the egress proxy)")
@@ -46,6 +47,13 @@ def main(argv: list[str] | None = None) -> int:
         "--runner-home", default=str(Path.home() / "actions-runner"), help="an unconfigured GitHub Actions runner install"
     )
     rn.add_argument("--print-workflow", action="store_true", help=f"print {runners_workflow} for the repo, then exit")
+    ht = sub.add_parser(
+        "hosted-token",
+        help="store your own tokens as repo secrets so a GitHub-hosted runner can fix incidents while you are offline",
+    )
+    ht.add_argument("--repo", required=True, help="owner/name")
+    ht.add_argument("--person", required=True, help="your login, as the coordinator knows it")
+    ht.add_argument("--yes", action="store_true")
     wk = sub.add_parser("work", help="inside a factory runner: do one leased job")
     wk.add_argument("--job", required=True)
     wk.add_argument("--coordinator", default="")
@@ -104,9 +112,26 @@ def main(argv: list[str] | None = None) -> int:
 
         print(release.notes(store.all(), _t.time() - a.since_days * 86400))
         return 0
-    if a.cmd in ("runner", "work"):
-        import os
+    if a.cmd == "hosted-token":
+        import subprocess
 
+        from . import runners
+
+        if not a.yes:
+            print(f"This stores your Claude token and worker token as secrets of {a.repo}, so a GitHub-hosted runner can fix an incident "
+                  "with them while your machine is offline. Anyone who can edit that repo's workflows can use them. Re-run with --yes.")  # fmt: skip
+            return 1
+
+        def run_stdin(argv, value):
+            p = subprocess.run(argv, input=value, capture_output=True, text=True, check=False)
+            return p.returncode, p.stdout + p.stderr
+
+        names = runners.store_tokens(
+            run_stdin, a.repo, a.person, os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", ""), os.environ.get("FACTORY_WORKER_TOKEN", "")
+        )
+        print("stored: " + ", ".join(names))
+        return 0
+    if a.cmd in ("runner", "work"):
         from . import runners, worker
 
         url = a.coordinator or os.environ.get("FACTORY_COORDINATOR_URL", "")
@@ -118,7 +143,10 @@ def main(argv: list[str] | None = None) -> int:
         if a.cmd == "work":
             from . import wiring
 
-            return worker.work(c, a.job, wiring.build(a.config)[3])
+            return worker.work(c, a.job, wiring.build_worker(a.config, lambda text: c.call("say", {"job": a.job, "text": text})))
+        os.environ["FACTORY_CONFIG"] = str(
+            Path(a.config).resolve()
+        )  # the runner's job runs elsewhere; it finds this config by name
         while True:
             print(worker.serve_once(c, lambda enc: runners.run_once(enc, a.runner_home)), flush=True)
             import time as _t

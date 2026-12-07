@@ -88,6 +88,7 @@ class Coordinator:
         took = None
         with self._lock, self.db.tx() as c:
             now, jobs = self._clock(), self._jobs(c)
+            self._seen(c, login)
             if sum(j["assignee"] == login and j["state"] == "leased" and j["lease_until"] > now for j in jobs) >= self.parallel:
                 return None
             for j in jobs:
@@ -118,6 +119,55 @@ class Coordinator:
     def job(self, login: str, job_id: str) -> dict:
         with self._lock, self.db.tx() as c:
             return self._leased(c, login, job_id)
+
+    def _seen(self, c, login: str) -> None:
+        now = int(self._clock())
+        if c.execute("SELECT 1 FROM counters WHERE name = ?", (f"seen:{login}",)).fetchone():
+            c.execute("UPDATE counters SET value = ? WHERE name = ?", (now, f"seen:{login}"))
+        else:
+            c.execute("INSERT INTO counters (name, value) VALUES (?, ?)", (f"seen:{login}", now))
+
+    def fallback(self, offline_s: int = 900) -> list[str]:
+        """Incidents whose owner's machine has not asked for work in `offline_s`, sent to a GitHub-hosted runner with that owner's own
+        stored token (OQ1). Anything else waits for a machine. Returns what was dispatched or why not."""
+        if self.hub is None:
+            return []
+        out, now = [], self._clock()
+        with self._lock, self.db.tx() as c:
+            due = []
+            for j in self._jobs(c):
+                row = c.execute("SELECT value FROM counters WHERE name = ?", (f"seen:{j['assignee']}",)).fetchone()
+                quiet = now - (row[0] if row else 0) >= offline_s
+                tried = j.get("data", {}).get(
+                    "no_hosted"
+                )  # its owner stored no token: it waits for a machine, without asking again
+                if (
+                    j["state"] == "queued"
+                    and j["trigger"]["source"] == "incident"
+                    and not tried
+                    and now - j["created"] >= offline_s
+                    and quiet
+                ):
+                    j["state"], j["lease_until"], j["data"] = "leased", now + 6 * 3600, {**j.get("data", {}), "hosted": True}
+                    self._put(c, j)
+                    due.append(j)
+        for j in due:
+            try:
+                self.hub.hosted(j["assignee"], j["id"])
+                self.audit.append(
+                    "runner.hosted", j["trigger"]["key"], Actor("bot", "factory"), job=j["id"], person=j["assignee"]
+                )
+                out.append(f"{j['id']}: hosted run for {j['assignee']}")
+            except Exception as exc:  # noqa: BLE001 - no stored token (or GitHub refused): back to the queue for a machine
+                with self._lock, self.db.tx() as c:
+                    j["state"], j["lease_until"], j["data"] = (
+                        "queued",
+                        0.0,
+                        {**j["data"], "hosted": False, "no_hosted": str(exc)[:200]},
+                    )
+                    self._put(c, j)
+                out.append(f"{j['id']}: waits for a machine ({type(exc).__name__})")
+        return out
 
     def runner(self, login: str, job_id: str) -> str:
         """A one-job runner on this person's machine for the job they hold, and the worker workflow dispatched to it."""

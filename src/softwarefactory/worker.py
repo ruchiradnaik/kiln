@@ -64,7 +64,10 @@ def trigger_of(job: dict) -> Trigger:
 
 
 def work(c: Client, job_id: str, pipeline_for) -> int:
-    """Inside the runner: do the leased job with this machine's pipeline. 0 when it reached a PR or a person's decision."""
-    trig = trigger_of(c.call("job", {"job": job_id}))
-    task = pipeline_for(trig.repo).start(trig)
+    """Inside the runner: do the leased job with this machine's pipeline. 0 when it reached a PR or a person's decision. A hosted run
+    completes its own job (no machine loop is waiting on it)."""
+    job = c.call("job", {"job": job_id})
+    task = pipeline_for(job["trigger"].get("repo", "")).start(trigger_of(job))
+    if job.get("data", {}).get("hosted"):
+        c.call("complete", {"job": job_id, "ok": task is not None})
     return 0 if task is not None else 1
