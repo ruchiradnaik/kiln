@@ -17,6 +17,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from . import persona as personamod
 from . import twins as twinmod
 from .actors import from_login
 from .agents import AgentRunner
@@ -121,10 +122,14 @@ class Service:
             )
         elif arg.lower() == "off":
             self.twins.opt_out(who)
+            personamod.PersonaStore(self.cfg.state_dir / "personas").delete(who)
             self.audit.append("twin.opt_out", "-", from_login(who))
             say("Your twin is off and its profile is deleted.")
         else:
             say("`@factory twin on` or `@factory twin off`: only for yourself.")
+
+    def _persona(self, who: str) -> str:
+        return personamod.PersonaStore(self.cfg.state_dir / "personas").get(who).prompt()
 
     # ---- a new request
     def _build(self, msg: Message, key: str, text: str, say) -> None:
@@ -158,7 +163,8 @@ class Service:
         prompt = (
             f"{_skill('twin')}\n\n## You are the twin of {convo.user}\n"
             f"Owns: {', '.join(prof.owns) or '-'}\nConventions: {'; '.join(prof.conventions) or '-'}\n"
-            f"Preferences: {'; '.join(prof.preferences) or '-'}\nPast decisions: {'; '.join(prof.chat_decisions) or '-'}\n\n"
+            f"Preferences: {'; '.join(prof.preferences) or '-'}\nPast decisions: {'; '.join(prof.chat_decisions) or '-'}\n"
+            f"## How {convo.user} works\n{self._persona(convo.user) or '-'}\n\n"
             f"## Repositories\n{repos}\nThe request is for: {convo.repo}\n\n## Thread so far\n{wrap_untrusted(chr(10).join(convo.transcript))}"
             + ("\n\nThis is the last round: answer with PROPOSAL:." if final else "")
         )

@@ -32,6 +32,9 @@ class TwinProfile:
     conventions: tuple[str, ...] = ()
     preferences: tuple[str, ...] = ()
     chat_decisions: tuple[str, ...] = ()  # decisions this developer made in chat, kept current by the knowledge layer
+    persona: str = (
+        ""  # the persona profile's prompt text, filled per task on the person's device and never saved here (persona.py)
+    )
 
     @property
     def actor(self) -> Actor:
@@ -147,10 +150,13 @@ class TwinStore:
         p = TwinProfile(**{k: tuple(v) if isinstance(v, list) else v for k, v in d.items()})
         return p if p.consent else None
 
+    def all(self) -> list[TwinProfile]:
+        return [p for f in sorted(self.root.glob("*.json")) if (p := self.get(f.stem))]
+
     def opt_in(self, p: TwinProfile) -> TwinProfile:
         p.consent = True
         self.root.mkdir(parents=True, exist_ok=True)
-        self._path(p.developer).write_text(json.dumps(p.__dict__, indent=1))
+        self._path(p.developer).write_text(json.dumps({k: v for k, v in p.__dict__.items() if k != "persona"}, indent=1))
         return p
 
     def opt_out(self, dev: str) -> bool:

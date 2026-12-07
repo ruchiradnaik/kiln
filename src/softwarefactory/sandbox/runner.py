@@ -26,7 +26,21 @@ from ..agents import AgentError
 from . import containers
 
 IMAGE = "factory-sandbox:latest"
-ROLES = ("triage", "clarify", "spec", "decompose", "plan", "implement", "review", "rework", "twin", "diagnose", "chat")
+ROLES = (
+    "triage",
+    "clarify",
+    "spec",
+    "decompose",
+    "plan",
+    "implement",
+    "review",
+    "rework",
+    "twin",
+    "diagnose",
+    "chat",
+    "persona",
+    "intake",
+)
 WRITABLE = ("implement", "rework", "chat")
 # Chat sessions get these factory skills as real Claude Code skills (read-only, in the sandbox's ~/.claude/skills), so Claude Code picks one
 # by its description. Not the pipeline's fixed-format skills (triage, review, twin, ...): they answer for code, not for a person.

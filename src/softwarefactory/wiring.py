@@ -8,7 +8,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import config, engine, github, inbound, platforms, schedule, tunnel
+from . import config, engine, github, inbound, persona, platforms, schedule, tunnel
 from . import twins as twinmod
 from .audit import AuditLog
 from .chat import ThreadNotifier
@@ -69,8 +69,23 @@ def build(cfg_path: str, env=None):
     return cfg, service, platform, pipeline_for, store
 
 
-def tick(cfg: Config, platform, store: TaskStore, audit: AuditLog, pipeline_for, now=time.time, run=hostrun) -> list[str]:
-    """Everything that happens without a person: watch open PRs, start scheduled tasks that are due."""
+def refresh_personas(cfg: Config, agent=None) -> list[str]:
+    """Every consenting twin's persona, from this device's transcripts and thread logs (persona.py). A failure skips that person."""
+    out = []
+    for p in twinmod.TwinStore(cfg.state_dir / "twins").all():
+        try:
+            persona.refresh(agent or engine.sandboxed_runner("persona", cfg), p.developer, cfg.state_dir, str(cfg.repo))
+            out.append(f"persona refreshed: {p.developer}")
+        except Exception as exc:  # noqa: BLE001 - one person's sources must not stop the others
+            out.append(f"persona {p.developer}: {type(exc).__name__}")
+    return out
+
+
+def tick(
+    cfg: Config, platform, store: TaskStore, audit: AuditLog, pipeline_for, now=time.time, run=hostrun, personas=refresh_personas
+) -> list[str]:
+    """Everything that happens without a person: watch open PRs, start scheduled tasks that are due. The weekly retro also refreshes the
+    twins' personas."""
     out = github.watch_once(store, pipeline_for, run)
     for s in schedule.due(cfg.schedules, store.all(), now()):
         ev = schedule.retro_evidence(store.all(), audit) if s.name == "retro" else ""
@@ -78,6 +93,8 @@ def tick(cfg: Config, platform, store: TaskStore, audit: AuditLog, pipeline_for,
         trig = type(trig)(trig.source, trig.key, trig.text, trig.actor, platform.ops(s.name), trig.repo)
         pipeline_for(s.repo).start(trig)
         out.append(f"started schedule {s.name}")
+        if s.name == "retro":
+            out += personas(cfg)
     return out
 
 

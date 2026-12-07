@@ -34,6 +34,8 @@ def main(argv: list[str] | None = None) -> int:
     dg.add_argument("--explain", action="store_true", help="ask the diagnose skill (runs a sandboxed agent)")
     rl = sub.add_parser("release", help="release notes from merged tasks")
     rl.add_argument("--since-days", type=float, default=7)
+    pe = sub.add_parser("persona", help="refresh a twin's persona on this device from its transcripts and chat messages")
+    pe.add_argument("person")
     sub.add_parser("tasks", help="list tasks and their state")
     sub.add_parser("metrics", help="merged without human edits, rework rounds, time to PR, escalation rate, cost")
     sub.add_parser("audit-verify", help="check the audit log's hash chain")
@@ -83,6 +85,14 @@ def main(argv: list[str] | None = None) -> int:
         from . import release
 
         print(release.notes(store.all(), _t.time() - a.since_days * 86400))
+        return 0
+    if a.cmd == "persona":
+        from . import engine, persona
+
+        print(
+            persona.refresh(engine.sandboxed_runner("persona", cfg), a.person, cfg.state_dir, str(cfg.repo)).prompt()
+            or "(nothing to go on yet)"
+        )
         return 0
     if a.cmd == "gate":
         d = Gate(cfg.extra_protected).evaluate(a.files)
