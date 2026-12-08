@@ -1,0 +1,27 @@
+# Secrets
+.env
+.env.*
+*.key
+*.pem
+sign-in.env
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+
+# Kiln's local state (tasks, claims, audit log, worktrees, saved sign-ins)
+.kiln-state/
+.factory-state/
+kiln.toml
+kiln.toml.bak
+factory.toml
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/

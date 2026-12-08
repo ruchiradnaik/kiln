@@ -1,9 +1,20 @@
-# Software factory
+# Kiln
 
-A software factory that lives in the team's chat. Humans decide what to build in Google Chat, Slack or Microsoft Teams (chosen in `kiln.toml`); agents plan, build, test
-and review it; **a human merging the PR is the only way code reaches `main`.** Self-hosted, on the team's own Claude subscription,
-sandboxed in Docker (OrbStack on macOS). The plan: *Software Factory: Plan* (Nov 2026). The rules: [SAFETY.md](SAFETY.md). What is
-undecided: [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md).
+**A software factory that lives in your team's chat.** Ask in Google Chat, Slack or Microsoft Teams; agents plan, build, test and review
+the change in a sandbox on your own machine; **a person merging the pull request is the only way code reaches `main`.** Kiln also reads
+your services' logs and turns a failure that keeps happening into a tested fix in a draft PR.
+
+Site: **https://ruchiradnaik.github.io/kiln/**
+
+```bash
+curl -fsSL https://ruchiradnaik.github.io/kiln/install.sh | sh
+```
+
+The installer puts the `kiln` command on your machine (an isolated install of this release, with [uv](https://docs.astral.sh/uv/)), adds
+a Kiln app, and opens the setup wizard: machine check, sign-in with your own Claude and ChatGPT subscriptions (no API keys), people and
+repositories, chat platform. macOS and Linux. Details, the manual install and running it as a service: [INSTALL.md](INSTALL.md).
+
+## What happens
 
 ```
 chat  @kiln build X ─▶ triage skill ─▶ hard gate (code) ─▶ plan ─▶ claim files ─▶ worktree + fresh session
@@ -12,6 +23,30 @@ chat  @kiln build X ─▶ triage skill ─▶ hard gate (code) ─▶ plan ─�
    │ merge brief (one thread per task)     a person ◀── cap reached ── rework ◀── checks (code) ─▶ blind reviewer
    └──────────────────────────────────────────────────────────────────── draft PR ─▶ CI ─▶ ready ─▶ a person merges
 ```
+
+- **Your twin** (opt-in, labelled as yours) talks a request through and proposes what it would build; `@kiln go` starts it.
+- **One agent builds** (Claude Code) in a fresh git worktree and a fresh session, in a network-isolated container with no secrets.
+- **Checks are code**: test tampering, scope limits, secret and dependency scans, red-to-green for bug fixes, your own commands.
+- **A second model reviews blind** (Codex, or Claude without it): it sees the diff, the evidence and your conventions, never the plan.
+- **A draft PR** opens with a merge brief; a clean review marks it ready. Kiln has no merge call.
+- **Self-healing**: `[[logs]]` sources are tailed; a failure shape over its threshold opens an incident task through the same pipeline.
+
+The rules, where code enforces each one and the test that proves it: [SAFETY.md](SAFETY.md). What is built and what has run live:
+[STATUS.md](STATUS.md). Skills per stage: [SKILLS.md](SKILLS.md). Open decisions: [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md).
+
+## Develop
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt -e .
+.venv/bin/python -m pytest -q        # real git repos, scripted agents, a fake container engine: no model, no network
+orb start && .venv/bin/kiln sandbox-build   # once: the sandbox image (Claude Code, Codex and the egress proxy)
+.venv/bin/kiln doctor
+```
+
+`kiln.toml`: see [kiln.example.toml](kiln.example.toml). `kiln serve` listens on `127.0.0.1:<port>` for the chosen chat platform
+(expose it over HTTPS), watches open PRs and the configured logs every minute, and starts due schedules. Other commands: `setup`,
+`bench`, `diagnose <task>`, `release`, `tasks`, `metrics`, `audit-verify`, `gate`, `persona`. The `factory` command is the same program
+under its name before v1.
 
 ## Layout
 
@@ -36,33 +71,9 @@ chat  @kiln build X ─▶ triage skill ─▶ hard gate (code) ─▶ plan ─�
 | `audit.py`, `metrics.py` | Hash-chained audit log; merged without human edits, rework rounds, time to PR, escalation rate, cost |
 | `sandbox/`, `engine.py` | The engine: Claude Code in a network-isolated Docker container (OrbStack), allowlisted egress proxy, no secrets |
 
-## Run it
+Experimental in v1, off by default: GitHub Actions runners as the worker transport for teams (`runners.py`, `worker.py`,
+`coordinator.py`), with a GitHub-hosted fallback for incidents while their owner's machine is offline. Shipped, not yet run live.
 
-Installing it as a user: see [INSTALL.md](INSTALL.md) (`pip install`, `kiln setup` desktop wizard, the chat app). From a clone:
+## License
 
-```bash
-python3 -m venv .venv && .venv/bin/pip install -r factory/requirements-dev.txt -e factory
-.venv/bin/python -m pytest -q factory/tests       # real git repo, scripted agents, fake container engine: no model, no network
-orb start && .venv/bin/factory sandbox-build      # once: the sandbox image (Claude Code + the egress proxy)
-.venv/bin/factory -c kiln.toml doctor
-```
-
-`kiln.toml`: see [kiln.example.toml](kiln.example.toml). `repo` or `[repos.<name>]`, `triggerers`, `max_rework_rounds` (≤ 5), `twin_rounds`,
-`spec_min_paths`, `reviewer_agent` / `reviewer_model`, `extra_protected`, `external_checks`, `test_command`, `[scope]`, `chat_platform` with `[gchat]` / `[slack]` / `[teams]`,
-`[[schedule]]`. `auto_merge = true` is rejected.
-
-Running it: `factory -c kiln.toml serve` listens on `127.0.0.1:<port>` for the chosen chat platform (expose it over HTTPS), polls open PRs every
-minute and starts due schedules. Other commands: `bench`, `diagnose <task>`, `release`, `tasks`, `metrics`, `audit-verify`, `doctor`.
-
-## Status against the roadmap
-
-Each phase's **exit gate is a live run on a real repo; none has been run.** What exists is the base each phase stands on.
-
-| Phase | Built | Not yet |
-|---|---|---|
-| 0 Salvage the engine, shelve the package | OrbStack (Docker) is the only engine and lives in `sandbox/`; Jev and the `selfheal` package are gone (tag `selfheal-final`); safety rules written; triage test bench (`TriageBench`) | A triage bench from real incidents (Q13); the live sandbox smoke (needs OrbStack running and a Claude credential) |
-| 1 Core loop on GitHub | The whole loop, the `gh` draft-PR publisher, and the watcher (CI, human pushes, merge and close) | GitHub issue intake; a live run on a real repo; a person's "changes requested" feeding rework |
-| 2 Chat front door | Google Chat endpoint (verified requests, thread-true posts), commands, repo routing, answers that resume a task, `kiln serve` | A live chat app on each platform |
-| 3 Knowledge + twins | Opt-in twins that discuss then build after a `go`; CODEOWNERS and git-history profiles; folder conventions; the weekly `retro` | Code index, past PRs and chat decisions (Q4); chat/GitHub identity map (Q21) |
-| 4 Multiplayer + more platforms | Adapter interface the others plug into | **Next stage:** live view, steering, Teams and Slack servers (Q7) |
-| 5 Hardening + pilot | Audit chain, secret refusal, metrics | Operator auth, rate limits, threat model, install, a pilot team |
+Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).

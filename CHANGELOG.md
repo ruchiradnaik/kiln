@@ -1,0 +1,18 @@
+# Changelog
+
+## 1.0.0 (2026-12-08)
+
+The first release of **Kiln** (formerly the software factory).
+
+- **One-line install**: `curl -fsSL https://ruchiradnaik.github.io/kiln/install.sh | sh` installs the `kiln` command, a Kiln app and
+  opens the setup wizard. No PyPI: each release installs from its tag on GitHub. Settings default to `~/.kiln/kiln.toml`.
+- **The setup window never fails quietly**: Save stays disabled while anything required is missing and lists it; every refusal names
+  its step and field; an existing config opens prefilled, keeps every setting the window does not show, and is backed up as `.bak`; a
+  log file per repository can be watched from the window.
+- **Self-healing from logs**: the log watcher tails OTel, JSON and text logs and opens incident tasks through the same pipeline.
+- **Run live** on Google Chat: questions, builds from chat with the twin, and a log incident fixed through a Codex blind review.
+- Fixes from the live runs: Google Chat thread keys, parked tasks resume when their files are free, PRs leave draft when CI and
+  review pass, the base branch is synced from origin first, the Codex command line, failed reviews escalate instead of vanishing.
+- **Renamed** to Kiln: `kiln` command (`factory` kept as an alias), `kiln.toml`, `.kiln-state/`, `kiln/<task>` branches,
+  `@kiln` in chat (`@factory` still works). See INSTALL.md, "Upgrading from the software factory".
+- Experimental, off by default: GitHub Actions runners as the worker transport for teams.

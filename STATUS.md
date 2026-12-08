@@ -1,7 +1,22 @@
 # Status
 
-What is built, what is pending, and what has never been run live. Updated 2026-12-07. Decisions and their defaults are in
+What is built, what is pending, and what has never been run live. Updated 2026-12-08 for v1.0.0. Decisions and their defaults are in
 [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md).
+
+## Run live (2026-12-08, macOS, OrbStack, Google Chat, demo-api)
+
+- **Chat question:** a plain question in a Google Chat space, answered by Claude Code in a sandboxed worktree and posted back by webhook.
+- **Build from chat:** `@kiln build fix the 500 on GET /carts/{cart_id}/total` → the twin's proposal → `go` → triage, plan, sandboxed
+  implement, blind review, draft PR with a regression test. (The fix duplicated one already on main; Kiln now syncs the base branch
+  from origin before it reads or branches.)
+- **Self-healing:** four `POST /orders` 500s in the OTel log → the log watcher opened an incident → triage, plan, implement, **Codex**
+  blind review (approve) → draft PR returning 422 with the missing fields named, 42 tests passing.
+- Each run found bugs that unit tests could not; each is fixed with a test: Chat thread keys, a task parked on a claim never resuming,
+  a draft PR never marked ready, a stale base branch, the Codex command line, a failed review vanishing in the worker pool, and the setup
+  window saving without saying what was wrong.
+
+Not run live yet: Slack, Teams, GitHub Actions runners (experimental), Linux desktop, rework rounds driven by a reviewer's findings on a
+live PR.
 
 ## Done
 

@@ -1,0 +1,24 @@
+# One ruff config for the whole repo.
+line-length = 130
+target-version = "py313"          # the containers run 3.13; local and CI run 3.14
+src = ["src"]
+
+# Python only. ruff 0.17 also formats Python code fences inside Markdown files; the notes (*.md) are prose
+# that is not ours to reformat, and CI's `ruff format --check .` would otherwise fail on them.
+extend-exclude = ["*.md"]
+
+[lint]
+select = [
+    "E", "W",   # pycodestyle
+    "F",        # pyflakes: unused imports/variables, undefined names
+    "I",        # import order
+    "B",        # bugbear: likely bugs
+]
+# The formatter wraps code; what is left over past 130 columns is comments, docstrings and long strings, which are
+# better left readable than broken up to satisfy a counter.
+ignore = ["E501"]
+
+[lint.per-file-ignores]
+# Entry-point scripts that put their own directory on sys.path BEFORE importing the project's modules, so that
+# they run from any working directory. The late imports are the point.
+"scripts/*" = ["E402"]

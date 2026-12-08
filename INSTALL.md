@@ -7,14 +7,15 @@ machine that runs Kiln. One Claude sign-in and one Codex sign-in belong to that 
 Kiln is a Python package you run yourself, for one developer or a whole team. It keeps your code on your machines: agents run in a
 local Docker sandbox, and the only services it talks to are your git host, your chat platform (Google Chat, Slack or Microsoft Teams), and the model APIs.
 
-**Status:** nothing here has been run end to end against a live chat app, Codex or OrbStack yet. The steps follow each product's docs;
-where a step is a guess it says so. If one fails, the setup wizard and `kiln doctor` say what.
+**Status (v1.0.0):** run live end to end on macOS with OrbStack and Google Chat: a question answered in chat, a build request taken
+from chat to a draft PR, and a log incident fixed through a Codex review to a draft PR. Slack and Teams pass their tests but have not
+been run live yet. Linux is supported by the installer; its setup window needs GTK or Qt for pywebview. Windows is not supported.
 
 ## 1. What you need
 
 | Need | Check |
 |---|---|
-| Python 3.13+ and git | `python3 --version`, `git --version`. `pip install` also brings pywebview, which draws the setup window |
+| git | `git --version`. Python 3.13 comes with the install (uv fetches it); so does pywebview, which draws the setup window |
 | GitHub access for pushing and opening PRs | `gh auth login` once |
 | OrbStack (macOS) or Docker, running | the setup wizard checks it and builds the sandbox image for you |
 | Claude Code installed | `npm install -g @anthropic-ai/claude-code` |
@@ -24,9 +25,23 @@ where a step is a guess it says so. If one fails, the setup wizard and `kiln doc
 ## 2. Install and open the setup wizard
 
 ```bash
-pip install "git+https://github.com/ruchiradnaik/self-maintaining-apis#subdirectory=factory"
+curl -fsSL https://ruchiradnaik.github.io/kiln/install.sh | sh
+```
+
+The script ([read it first](docs/install.sh); it is short) installs [uv](https://docs.astral.sh/uv/) if you have no uv, installs the
+`kiln` command as an isolated Python 3.13 tool from this release's tag on GitHub, adds a Kiln app (macOS: `~/Applications/Kiln.app`;
+Linux: a desktop entry), and opens the setup wizard. It needs no sudo, and running it again upgrades. Settings: `KILN_REF=<tag>` installs
+another release, `KILN_NO_APP=1` skips the app, `KILN_NO_SETUP=1` skips opening the wizard.
+
+Without the script:
+
+```bash
+uv tool install --python 3.13 "git+https://github.com/ruchiradnaik/kiln@v1.0.0"
 kiln setup
 ```
+
+Your settings go to `~/.kiln/kiln.toml` (or `kiln.toml` in the folder you run `kiln` from, if there is one), and Kiln's state (tasks,
+audit log, worktrees, saved sign-ins) to `.kiln-state/` next to it.
 
 `kiln setup` opens the setup wizard, a desktop window on this machine (pywebview: the system's own web view inside a native window, with
 no server, no open port and nothing loaded from the network). Everything else happens there; you type nothing more in a
@@ -37,10 +52,12 @@ terminal, and no credential is typed into a browser page of ours:
    result and saves it on this machine in `.kiln-state/sign-in.env` (mode 0600, ignored by git). Nobody copies a token. Why a saved login
    at all: agents run in a container, which cannot read your Mac's keychain, so the login has to be handed in. If the sign-in does not
    work, the window has a masked paste box as a fallback.
-3. **People and repositories:** who may start work, which repos Kiln knows, whether Codex reviews, a weekly retro.
+3. **People and repositories:** who may start work, which repos Kiln knows, a log file per repo to watch (self-healing), whether Codex
+   reviews, your twin, a weekly retro.
 4. **Chat:** pick Google Chat, Slack or Teams. The window shows the steps for that platform next to the fields; secret fields are masked. Secrets (webhook URL, signing
    secret, bot token, app password) go to the same 0600 file, never into `kiln.toml`.
-5. **Save and start:** writes `kiln.toml` and starts Kiln. Closing the window stops Kiln; to keep it running
+5. **Save and start:** Save stays disabled while anything required is missing, and lists what. It writes `kiln.toml` (an existing file
+   is kept as `kiln.toml.bak`, and settings the window does not show are kept) and starts Kiln. Closing the window stops Kiln; to keep it running
    use the service manager below.
 
 The wizard runs no web server and opens no port. Everything it writes is also a plain key you can edit:
@@ -76,12 +93,11 @@ To keep it running without the page, use your service manager. Secrets are loade
 
 ```ini
 [Service]
-WorkingDirectory=/srv/factory
-ExecStart=/usr/local/bin/factory -c kiln.toml serve
+ExecStart=%h/.local/bin/kiln -c %h/.kiln/kiln.toml serve
 Restart=on-failure
 ```
 
-On macOS use a launchd agent with the same command. `factory -c kiln.toml doctor` checks the repo, sandbox and both sign-ins.
+On macOS use a launchd agent with the same command. `kiln doctor` checks the repo, sandbox and both sign-ins.
 
 ## 5. Solo or team
 
@@ -102,9 +118,14 @@ On macOS use a launchd agent with the same command. `factory -c kiln.toml doctor
 
 ## 7. Upgrade and remove
 
-```bash
-pip install --upgrade "git+https://github.com/ruchiradnaik/self-maintaining-apis#subdirectory=factory"
-```
+Upgrade: run the install command again (or `uv tool install --force --python 3.13 "git+https://github.com/ruchiradnaik/kiln@<tag>"`),
+then open `kiln setup` and press *Build sandbox image* again.
 
-Then open `kiln setup` and press *Build the sandbox image* again. Remove: `pip uninstall kiln`, delete `kiln.toml` and the
-`state_dir` (tasks, audit log, worktrees, saved sign-ins), and remove the chat app.
+Remove: `uv tool uninstall kiln`, delete `~/Applications/Kiln.app` (macOS) or `~/.local/share/applications/kiln.desktop` (Linux),
+delete `~/.kiln/` (settings, state, saved sign-ins), and remove the chat app from your workspace.
+
+## Upgrading from the software factory (before v1)
+
+The `factory` command still works and is the same program. An existing `factory.toml` is read when there is no `kiln.toml`, an existing
+`.factory-state/` is used when there is no `.kiln-state/`, `.factory/conventions.md` is read when a folder has no `.kiln/` one, and
+`@factory` still reaches Kiln in chat. New task branches are named `kiln/<task>`. Environment variables keep their `FACTORY_` names.

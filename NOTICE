@@ -1,0 +1,7 @@
+selfheal-api
+Copyright 2026 Ruchir Adnaik
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+It depends on, but does not bundle, third-party packages that are installed separately
+from PyPI under their own licenses (see docs/PACKAGING.md for the audit).

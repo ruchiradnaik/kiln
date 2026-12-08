@@ -1,4 +1,4 @@
-# Everything needed to develop and test the factory: pip install -r factory/requirements-dev.txt
+# Everything needed to develop and test Kiln: pip install -r requirements-dev.txt -e .
 pytest==9.1.1
 pre-commit==4.7.0
 ruff==0.17.1
