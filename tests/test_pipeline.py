@@ -244,3 +244,8 @@ def test_a_test_added_to_an_existing_test_file_counts_for_red_to_green(deps):
     deps.run = lambda argv, cwd: (seen.append(cwd) or (1 if "-base" in cwd else 0), "")  # red on base, green with the fix
     t = run(deps, agents(implement=FakeAgent(impl2)))
     assert t.state is State.IN_REVIEW and t.pr_url and any("-base" in c for c in seen)
+
+
+def test_a_review_that_fails_or_cannot_be_read_goes_to_a_person_never_through(deps):
+    t = run(deps, agents(review=FakeAgent("I looked and it seems fine")))
+    assert t.state is State.ESCALATED and "blind review failed" in " ".join(t.escalation) and not t.pr_url

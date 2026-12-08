@@ -17,11 +17,20 @@ from .chat import Message, Platform
 MAX_BODY = 1_000_000
 
 
+class _LoudPool(ThreadPoolExecutor):
+    """The one worker. A job that raises is printed to the log: before, it vanished with its future and a task sat in one state."""
+
+    def submit(self, fn, /, *args, **kwargs):
+        fut = super().submit(fn, *args, **kwargs)
+        fut.add_done_callback(lambda f: f.exception() and print(f"factory: a job failed: {f.exception()!r}", file=sys.stderr))
+        return fut
+
+
 def serve(
     platform: Platform, handle: Callable[[Message], None], port: int | None = None, host: str | None = None
 ) -> ThreadingHTTPServer:
     """Returns the server; the caller runs `serve_forever`. `server.pool` is the one worker, for periodic jobs too."""
-    pool = ThreadPoolExecutor(max_workers=1)
+    pool = _LoudPool(max_workers=1)
 
     def work(m: Message) -> None:
         try:

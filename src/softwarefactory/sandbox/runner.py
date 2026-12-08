@@ -228,6 +228,7 @@ def codex_command(prompt: str, allowed_tools, max_cost_usd: float, model: str | 
         "--dangerously-bypass-approvals-and-sandbox",
         "--skip-git-repo-check",
         *(["-m", model] if model else []),
+        "--",  # the prompt starts with a skill's `---` front matter, which Codex would otherwise read as an option
         prompt,
     ]
 

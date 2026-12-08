@@ -222,6 +222,7 @@ def test_codex_signs_in_only_with_a_login_never_an_api_key_and_never_writes(tmp_
     assert go(r, ws) == "the review text"
     argv = claude_run(fake)
     assert "codex" in argv and "exec" in argv and argv[argv.index("-m") + 1] == "gpt-5" and "OPENAI_API_KEY" not in argv
+    assert argv[-2] == "--"  # a prompt starting with `---` front matter is not read as an option
     with pytest.raises(SandboxError, match="no answer"):
         go(make_codex(tmp_path, {"CODEX_HOME": str(home)}, FakeEngine(result="  ")), ws)
 

@@ -312,9 +312,12 @@ class Pipeline:
             if not problems and task.pr_url:
                 d.publisher.push(task, f"Rework round {task.rework_rounds}")
             if not problems:
-                last_review = review.review(
-                    self._agent(task, "review"), diff, d.evidence(task), d.conventions(files), task.worktree
-                )
+                try:
+                    last_review = review.review(
+                        self._agent(task, "review"), diff, d.evidence(task), d.conventions(files), task.worktree
+                    )
+                except Exception as exc:  # noqa: BLE001 - no review is never a pass: fail closed, to a person
+                    return self._escalate(task, [f"the blind review failed: {type(exc).__name__}: {str(exc)[:200]}"])
                 d.audit.append(
                     "review.result",
                     task.id,
