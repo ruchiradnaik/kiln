@@ -184,3 +184,10 @@ def test_the_endpoint_answers_fast_refuses_what_it_cannot_verify_and_hands_messa
     finally:
         server.shutdown()
         server.pool.shutdown()
+
+
+def test_a_thread_the_factory_made_up_goes_by_thread_key_because_chat_rejects_it_as_a_name(tmp_path):
+    sent = []
+    a = GChatAdapter({"S1": "https://chat.example/hook?key=k"}, tmp_path, post=lambda url, body: sent.append((url, body)))
+    a.post("S1", "sched-incident", "3 500s on /orders")
+    assert sent[0][1]["thread"] == {"threadKey": "sched-incident"} and "REPLY_MESSAGE_FALLBACK_TO_NEW_THREAD" in sent[0][0]

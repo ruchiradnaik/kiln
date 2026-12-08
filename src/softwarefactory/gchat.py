@@ -127,6 +127,14 @@ def parse_event(ev: dict) -> Message | None:
     return Message("gchat", channel, thread, sender.get("email") or sender.get("name", ""), text, sender.get("type") == "BOT")
 
 
+def thread_ref(channel: str, thread: str) -> dict:
+    """A thread Chat gave us goes by its name; one the factory made up (the ops space's `sched-*` threads) goes by threadKey, which Chat
+    turns into a thread on the first post and reuses after. Chat rejects a made-up thread name with 400."""
+    if thread.startswith("sched-"):
+        return {"threadKey": thread}
+    return {"name": f"spaces/{channel}/threads/{thread}"}
+
+
 def _post_json(url: str, payload: dict) -> None:
     req = urllib.request.Request(url, json.dumps(payload).encode(), {"Content-Type": "application/json; charset=UTF-8"})
     with net.urlopen(req, timeout=15):  # noqa: S310 - the operator's webhook URL
@@ -151,7 +159,7 @@ class GChatAdapter(LoggedAdapter):
         else:
             self._post(
                 f"{url}{sep}messageReplyOption=REPLY_MESSAGE_FALLBACK_TO_NEW_THREAD",
-                {"text": text, "thread": {"name": f"spaces/{channel}/threads/{thread}"}},
+                {"text": text, "thread": thread_ref(channel, thread)},
             )
         self.record(Message("gchat", channel, thread, "factory", text, True))
 
@@ -235,7 +243,7 @@ class ChatApiAdapter(LoggedAdapter):
         body: dict = {"text": text}
         url = f"{CHAT_API}spaces/{channel}/messages"
         if thread != MAIN:
-            body["thread"] = {"name": f"spaces/{channel}/threads/{thread}"}
+            body["thread"] = thread_ref(channel, thread)
             url += "?messageReplyOption=REPLY_MESSAGE_FALLBACK_TO_NEW_THREAD"
         self._http(
             url, json.dumps(body).encode(), {"Authorization": f"Bearer {self._token()}", "Content-Type": "application/json"}
