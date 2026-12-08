@@ -15,8 +15,13 @@ from kiln.pipeline import Pipeline
 NOW = [1000.0]
 
 
+CLOCK = iter(
+    range(1_796_000_000_000_000_000, 1_797_000_000_000_000_000, 1_000_000)
+)  # every record its own time, as in a real log
+
+
 def otel(route="/items/{item_id}", status=500, body="TypeError: 'NoneType' object is not subscriptable", sev=17, svc="demo-api"):
-    rec = {"severityNumber": sev, "body": {"stringValue": body},
+    rec = {"timeUnixNano": str(next(CLOCK)), "severityNumber": sev, "body": {"stringValue": body},
            "attributes": [{"key": "http.route", "value": {"stringValue": route}}, {"key": "http.response.status_code", "value": {"intValue": status}}]}  # fmt: skip
     return json.dumps({"resourceLogs": [{"resource": {"attributes": [{"key": "service.name", "value": {"stringValue": svc}}]},
                                          "scopeLogs": [{"logRecords": [rec]}]}]})  # fmt: skip
@@ -100,6 +105,17 @@ def test_offsets_survive_a_restart_and_rotation_starts_over(watch, tmp_path):
     log.unlink()
     write(log, otel(), otel(), otel())  # rotated: a new file is read from its start
     assert len(w.poll()[0]) == 1
+
+
+def test_a_new_file_with_the_old_ones_inode_and_size_is_still_read(tmp_path):
+    """ext4 reuses a deleted file's inode: same inode, same size, new lines. Rewriting in place gives the same on any file system."""
+    f = tmp_path / "app.log"
+    f.write_text("2026-12-08T10:00:00 ERROR one\n")
+    t = logwatch.Tailer(f)
+    assert t.read() == ["2026-12-08T10:00:00 ERROR one"]
+    f.write_text("2026-12-08T10:05:00 ERROR two\n")  # same length, same inode
+    assert t.read() == ["2026-12-08T10:05:00 ERROR two"]
+    assert t.read() == []  # and read once
 
 
 def test_a_partial_line_waits_for_its_end(tmp_path):

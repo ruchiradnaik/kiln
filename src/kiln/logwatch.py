@@ -29,6 +29,7 @@ SEED_BYTES = 4 * 1024 * 1024  # a file seen for the first time is read from this
 TEXT_ERROR = re.compile(r"\b(ERROR|CRITICAL|FATAL|Traceback|[A-Z]\w*(Error|Exception))\b")
 EXC_NAME = re.compile(r"\b([A-Z]\w*(?:Error|Exception))\b")
 SAMPLES = 5  # redacted lines quoted in an incident
+HEAD_BYTES = 4096  # the first line, up to this long, identifies a file across rotations
 
 
 @dataclass(frozen=True)
@@ -110,8 +111,17 @@ def shape(r: Record) -> str:
 class Tailer:
     """New complete lines of one file since the last read. Survives truncation and rotation; a partial last line waits for its end."""
 
-    def __init__(self, path: str | Path, offset: int | None = None, inode: int | None = None):
-        self.path, self.offset, self.inode, self._buf = Path(path), offset, inode, b""
+    def __init__(self, path: str | Path, offset: int | None = None, inode: int | None = None, head: str | None = None):
+        self.path, self.offset, self.inode, self.head, self._buf = Path(path), offset, inode, head, b""
+
+    def _head(self, f) -> str | None:
+        """A fingerprint of the file's first line (its timestamp makes it unique). A new file can reuse the old one's inode (ext4 does,
+        after a delete) and reach the same size, so inode and size alone cannot tell a rotated file from the same one; its first line can.
+        None while the first line is still being written."""
+        f.seek(0)
+        first = f.read(HEAD_BYTES)
+        end = first.find(b"\n")
+        return hashlib.sha1(first[: end + 1]).hexdigest() if end >= 0 else None
 
     def read(self) -> list[str]:
         try:
@@ -119,12 +129,17 @@ class Tailer:
         except FileNotFoundError:
             return []
         drop_first = False
-        if self.offset is None:
-            self.offset, drop_first = max(0, st.st_size - SEED_BYTES), st.st_size > SEED_BYTES
-        elif st.st_size < self.offset or (self.inode is not None and st.st_ino != self.inode):
-            self.offset, self._buf = 0, b""  # truncated or rotated: start over
-        self.inode = st.st_ino
         with self.path.open("rb") as f:
+            head = self._head(f)
+            if self.offset is None:
+                self.offset, drop_first = max(0, st.st_size - SEED_BYTES), st.st_size > SEED_BYTES
+            elif (
+                st.st_size < self.offset
+                or (self.inode is not None and st.st_ino != self.inode)
+                or (self.head is not None and head is not None and head != self.head)
+            ):
+                self.offset, self._buf = 0, b""  # truncated or rotated: start over
+            self.inode, self.head = st.st_ino, head or self.head
             f.seek(self.offset)
             data = f.read()
         self.offset += len(data)
@@ -170,7 +185,7 @@ class LogWatch:
             clock,
         )
         saved = self._load()
-        self.tailers = {s.path: Tailer(s.path, *saved.get("offsets", {}).get(s.path, (None, None))) for s in sources}
+        self.tailers = {s.path: Tailer(s.path, *saved.get("offsets", {}).get(s.path, (None, None, None))) for s in sources}
         self.opened: dict[str, float] = saved.get("opened", {})
         self.windows: dict[str, deque] = {}
 
@@ -183,7 +198,9 @@ class LogWatch:
     def _save(self) -> None:
         self.state.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.state.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"offsets": {p: [t.offset, t.inode] for p, t in self.tailers.items()}, "opened": self.opened}))
+        tmp.write_text(
+            json.dumps({"offsets": {p: [t.offset, t.inode, t.head] for p, t in self.tailers.items()}, "opened": self.opened})
+        )
         os.replace(tmp, self.state)
 
     def poll(self) -> tuple[list[Incident], list[str]]:
