@@ -205,3 +205,24 @@ def test_the_engine_is_the_local_sandbox_and_fits_the_agent_protocol():
 
     r = engine.sandboxed_runner("review")
     assert r.role == "review" and callable(r.run)
+
+
+def test_the_base_is_fast_forwarded_from_origin_only_when_that_loses_nothing(tmp_path, repo):
+    from conftest import git
+
+    from softwarefactory.worktrees import Worktrees
+
+    wt = Worktrees(repo, tmp_path / "wt")
+    assert wt.sync("main") == ""  # no origin: nothing to do
+    git(tmp_path, "clone", "-q", "--bare", str(repo), "origin.git")
+    other = tmp_path / "other"
+    git(tmp_path, "clone", "-q", "origin.git", str(other))
+    (other / "fixed.txt").write_text("already fixed upstream\n")
+    git(other, "-c", "user.name=t", "-c", "user.email=t@t", "add", "-A")
+    git(other, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "upstream fix")
+    git(other, "push", "-q", "origin", "main")
+    git(repo, "remote", "add", "origin", str(tmp_path / "origin.git"))
+    (repo / "app" / "users.py").write_text("# a person's unsaved work\n")
+    assert wt.sync("main") == "the main checkout has local changes" and not (repo / "fixed.txt").exists()
+    git(repo, "checkout", "-q", "--", ".")
+    assert wt.sync("main") == "" and (repo / "fixed.txt").exists()  # the task sees the upstream fix

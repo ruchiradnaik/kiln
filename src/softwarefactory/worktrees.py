@@ -25,6 +25,29 @@ class Worktrees:
     def path(self, task_id: str) -> Path:
         return self.root / task_id
 
+    def sync(self, base: str) -> str:
+        """Bring `base` up to date with origin before a task reads or branches from it, only where that loses nothing: a fast-forward,
+        and in the main checkout only when it is on `base` with no local changes. Otherwise the task works from `base` as it is and the
+        returned note says why. A stale base means fixing what is already fixed (the first live run did)."""
+        if "origin" not in self.git("remote", check=False).split():
+            return ""  # a local-only repo is as fresh as it gets
+        if self._run(
+            ["git", "fetch", "-q", "origin", base], cwd=self.repo, capture_output=True, text=True, check=False
+        ).returncode:
+            return "could not fetch origin"
+        on = self.git("rev-parse", "--abbrev-ref", "HEAD", check=False).strip()
+        if on != base:  # not checked out here: git updates the branch itself, and refuses anything but a fast-forward
+            p = self._run(
+                ["git", "fetch", "-q", "origin", f"{base}:{base}"], cwd=self.repo, capture_output=True, text=True, check=False
+            )
+            return "" if p.returncode == 0 else f"{base} has diverged from origin"
+        if self.git("status", "--porcelain", "--untracked-files=no").strip():
+            return "the main checkout has local changes"
+        p = self._run(
+            ["git", "merge", "-q", "--ff-only", f"origin/{base}"], cwd=self.repo, capture_output=True, text=True, check=False
+        )
+        return "" if p.returncode == 0 else f"{base} has diverged from origin"
+
     def create(self, task_id: str, base: str) -> tuple[Path, str]:
         """A fresh worktree and branch `factory/<id>` cut from `base`. An existing one is refused: sessions are never reused."""
         wt, branch = self.path(task_id), f"factory/{task_id}"

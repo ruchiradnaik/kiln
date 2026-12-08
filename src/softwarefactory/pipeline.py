@@ -153,6 +153,8 @@ class Pipeline:
 
     def run(self, task: Task, text: str) -> Task:
         d, cfg = self.d, self.d.cfg
+        if note := d.worktrees.sync(cfg.base_branch):  # triage and the branch must see the code as it is on origin
+            d.audit.append("base.stale", task.id, FACTORY, base=cfg.base_branch, why=note)
         try:
             verdict = triage.triage(
                 self._agent(task, "triage"), text, str(cfg.repo), skill=stage_skills("triage", source=task.trigger["source"])
@@ -203,6 +205,8 @@ class Pipeline:
             return task  # still taken: try again on the next tick, without telling chat again
         task.parked = {}
         self.d.store.save(task)
+        if note := self.d.worktrees.sync(self.d.cfg.base_branch):  # the other task may have just been merged: branch from that
+            self.d.audit.append("base.stale", task.id, FACTORY, base=self.d.cfg.base_branch, why=note)
         self.d.notify.post(task, "The files are free now. Building.")
         return self.build(task, p["text"], p["plan"], p["kind"], self.gate.evaluate(p["paths"], "", p["kind"]))
 
