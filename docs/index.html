@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kiln: a software factory in your team's chat</title>
+<meta name="description" content="Kiln lives in your team's chat. Agents plan, build, test and review in a sandbox on your own machine, and a person merging the pull request is the only way code reaches main.">
+<meta name="theme-color" content="#0b191b">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Kiln: a software factory in your team's chat">
+<meta property="og:description" content="Ask in chat. Agents build in a sandbox, a second model reviews blind, a person merges. It also fixes what your logs say is broken.">
+<meta property="og:url" content="https://ruchiradnaik.github.io/kiln/">
+<meta property="og:image" content="https://ruchiradnaik.github.io/kiln/assets/kiln-512.png">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="assets/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/geist-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face{font-family:"Geist";src:url(assets/geist-latin.woff2) format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Geist Mono";src:url(assets/geist-mono-latin.woff2) format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Silkscreen";src:url(assets/silkscreen-400-latin.woff2) format("woff2");font-weight:400;font-display:swap}
+/* the setup wizard's tokens, unchanged: the site and the window are the same product */
+:root{
+  --bg:#0b191b;--deep:#061217;--panel:#0e1f22;--panel-2:#112529;--line:#283c40;--line-hi:rgba(94,255,136,.38);
+  --mint:#5eff88;--mint-2:#98feb8;--mint-soft:#c8ffd9;--ink:#e7ffed;--mut:#9bb8aa;--dim:#7a988a;
+  --red:#ff3b4e;--red-bg:#3a1016;--on-mint:#061217;
+  --sans:"Geist",ui-sans-serif,system-ui,sans-serif;--mono:"Geist Mono",ui-monospace,Menlo,monospace;--pixel:"Silkscreen","Geist Mono",monospace;
+  --ease:cubic-bezier(.16,1,.3,1);
+}
+*{box-sizing:border-box;margin:0}
+html{scroll-behavior:smooth;scroll-padding-top:56px}
+body{background:var(--bg);color:var(--ink);font:16px/1.6 var(--sans);-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
+  background:repeating-linear-gradient(90deg,rgba(200,255,217,.022) 0 1px,transparent 1px 4px),
+             radial-gradient(1200px 600px at 78% -10%,rgba(94,255,136,.07),transparent 60%)}
+::selection{background:var(--mint);color:var(--on-mint)}
+:focus-visible{outline:1.5px solid var(--mint);outline-offset:3px}
+a{color:var(--mint-2);text-decoration:underline;text-decoration-color:rgba(152,254,184,.35);text-underline-offset:3px}
+a:hover{color:var(--mint);text-decoration-color:var(--mint)}
+code{font:.86em var(--mono);color:var(--mint-soft);background:var(--panel-2);padding:1px 6px;border-radius:3px}
+svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.skip{position:absolute;left:12px;top:-60px;z-index:20;background:var(--mint);color:var(--on-mint);padding:8px 12px;border-radius:6px;font:13px var(--mono)}
+.skip:focus{top:10px}
+
+/* top strip: the wizard's step files, here the page's sections */
+.strip{position:sticky;top:0;z-index:10;height:40px;display:flex;align-items:stretch;border-bottom:1px solid var(--line);background:rgba(6,18,23,.86);
+  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);font:11.5px/1 var(--mono);color:var(--dim);overflow-x:auto;scrollbar-width:none}
+.strip::-webkit-scrollbar{display:none}
+.strip a{display:flex;align-items:center;gap:8px;padding:0 16px;border-right:1px solid var(--line);color:var(--dim);text-decoration:none;white-space:nowrap;transition:color .2s,background .2s}
+.strip a:hover{color:var(--mint-soft)}
+.strip a[aria-current=true]{color:var(--mint);background:rgba(94,255,136,.07);box-shadow:inset 0 -1px 0 var(--mint)}
+.strip a:focus-visible{outline:1.5px solid var(--mint);outline-offset:-3px}
+.strip .gap{flex:1}
+.strip .gh{border-right:0;border-left:1px solid var(--line)}
+.tick{width:6px;height:6px;background:currentColor;opacity:.35}
+[aria-current=true] .tick{opacity:1}
+
+/* a section: intro on the left, the framed work area on the right, as on every wizard step */
+main{position:relative;z-index:1}
+section{display:grid;grid-template-columns:minmax(300px,38%) minmax(0,1fr);gap:56px;max-width:1240px;margin:0 auto;padding:88px 56px}
+section+section{border-top:1px solid rgba(40,60,64,.55)}
+.intro{align-self:start;position:sticky;top:88px}
+.count{font:12px/1 var(--pixel);color:var(--mint);letter-spacing:.06em;margin-bottom:22px;display:flex;gap:10px;align-items:center}
+.count span{color:var(--dim)}
+h1,h2{font-weight:300;letter-spacing:-.035em;color:var(--mint);text-wrap:balance;margin-bottom:20px}
+h1{font-size:72px;line-height:1}
+h2{font-size:44px;line-height:1.05}
+.lede{font-size:18px;max-width:42ch;text-wrap:pretty}
+.help{margin-top:28px;display:grid;gap:14px;counter-reset:h;max-width:46ch;padding:0}
+.help li{list-style:none;display:grid;grid-template-columns:28px 1fr;color:var(--mut);font-size:15px}
+.help li::before{counter-increment:h;content:counter(h,decimal-leading-zero);font:11px/24px var(--mono);color:var(--mint)}
+
+.frame{position:relative;min-width:0;align-self:start;border:1px solid var(--line);background:linear-gradient(180deg,rgba(17,37,41,.55),rgba(14,31,34,.35));padding:28px 30px 30px;
+  animation:in .6s var(--ease) both}
+.frame::before,.frame::after,.frame>.cx::before,.frame>.cx::after{content:"";position:absolute;width:11px;height:11px;
+  background:linear-gradient(var(--mint),var(--mint)) center/1px 100% no-repeat,linear-gradient(var(--mint),var(--mint)) center/100% 1px no-repeat}
+.frame::before{top:-6px;left:-6px}.frame::after{top:-6px;right:-6px}.frame>.cx::before{bottom:-6px;left:-6px}.frame>.cx::after{bottom:-6px;right:-6px}
+@keyframes in{from{opacity:0;transform:translateY(10px);filter:blur(6px)}to{opacity:1;transform:none;filter:none}}
+.label{display:block;font:11px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--mut);margin:26px 0 10px}
+.label:first-child{margin-top:0}
+.hint{font-size:14px;color:var(--mut);margin-top:10px}
+
+/* the install command */
+.cmd{display:flex;align-items:center;gap:10px;background:var(--deep);border:1px solid var(--line);border-radius:8px;padding:6px 6px 6px 14px}
+.cmd code{flex:1;min-width:0;background:none;padding:4px 0;font-size:14px;line-height:1.5;color:var(--ink);overflow-wrap:anywhere;user-select:all}
+.cmd code::before{content:"$ ";color:var(--dim)}
+
+.btn{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:10px;height:40px;padding:0 16px;border-radius:8px;border:1px solid var(--line);
+  color:var(--ink);font:13px/1 var(--mono);cursor:pointer;white-space:nowrap;text-decoration:none;transition:border-color .2s,color .2s,background .2s,transform .2s var(--ease)}
+.btn:hover{border-color:var(--mint);color:var(--mint)}
+.btn:active{transform:translateY(1px)}
+.btn:focus-visible{outline:1.5px solid var(--mint);outline-offset:3px}
+.go{all:unset;box-sizing:border-box;display:inline-flex;align-items:stretch;height:44px;cursor:pointer;border-radius:10px;text-decoration:none}
+.go .sq{width:44px;display:grid;place-items:center;background:var(--mint);color:var(--on-mint);border-radius:10px 0 0 10px;transition:filter .2s}
+.go .tx{display:flex;align-items:center;white-space:nowrap;padding:0 18px;border:1px solid var(--mint);border-left:0;border-radius:0 10px 10px 0;color:var(--mint);
+  font:13px/1 var(--mono);background:rgba(94,255,136,.04);transition:background .2s}
+.go:hover .tx{background:rgba(94,255,136,.12)}
+.go:hover .sq{filter:brightness(1.08)}
+.go:focus-visible{outline:1.5px solid var(--mint);outline-offset:3px}
+.go .sq svg{width:18px;height:18px;stroke-width:2}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:22px}
+
+.chip{display:inline-flex;align-items:center;gap:7px;height:22px;padding:0 8px;border-radius:3px;font:11px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
+.chip::before{content:"";width:6px;height:6px;background:currentColor}
+.chip.ok{background:rgba(94,255,136,.12);color:var(--mint)}
+.chip.wait{background:var(--panel-2);color:var(--mut)}
+.chip.bad{background:#c8102e;color:#fff}
+.chip.bad::before{background:#fff}
+.chip.run::before{animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{opacity:0}}
+
+.list{border-top:1px solid var(--line);padding:0}
+.item{list-style:none;display:grid;grid-template-columns:auto 1fr auto;gap:4px 16px;align-items:baseline;padding:16px 0;border-bottom:1px solid var(--line)}
+.item .n{font:11px/22px var(--mono);color:var(--mint);min-width:22px}
+.item b{font-weight:500}
+.item p{grid-column:2;color:var(--mut);font-size:15px}
+.item .chip{grid-row:1;grid-column:3;align-self:center}
+.who{display:grid;grid-template-columns:1fr auto;gap:6px 14px;align-items:center;padding:16px 0;border-bottom:1px solid var(--line)}
+.who:first-of-type{padding-top:0}
+.who b{font-weight:500;font-size:17px}
+.who p{grid-column:1/-1;color:var(--mut);font-size:15px}
+
+pre.log{background:var(--deep);border:1px solid var(--line);border-radius:6px;padding:14px 16px;overflow:auto;font:12.5px/1.75 var(--mono);color:var(--mint-soft);white-space:pre;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+pre.log .t{color:var(--dim)}
+pre.log .e{color:#ffb3bb}
+pre.log .k{color:var(--mint)}
+.diff{margin-top:16px}
+.diff .del{color:#ffb3bb}.diff .add{color:var(--mint)}
+
+footer{position:relative;z-index:1;max-width:1240px;margin:0 auto;padding:48px 56px 140px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:14px 28px;
+  align-items:center;font:12.5px/1.6 var(--mono);color:var(--dim)}
+footer a{color:var(--mut)}
+footer .grow{flex:1}
+
+/* the floating bar, as in the wizard */
+.bar{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:10;display:flex;align-items:center;gap:22px;padding:7px 7px 7px 14px;
+  border:1px solid var(--line-hi);border-radius:14px;background:rgba(11,25,27,.86);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  box-shadow:0 12px 40px rgba(0,0,0,.45),0 2px 6px rgba(0,0,0,.3)}
+.mark{display:flex;align-items:center;gap:9px;font:13px/1 var(--pixel);color:var(--mint);letter-spacing:.04em;padding-right:4px}
+.mark svg{width:22px;height:22px;stroke-width:1.7}
+.progress{display:flex;gap:5px}
+.progress i{width:18px;height:3px;background:var(--line);transition:background .3s}
+.progress i.done{background:var(--mint-2)}
+.progress i.cur{background:var(--mint)}
+.toast{position:fixed;left:50%;bottom:86px;transform:translateX(-50%);z-index:11;display:flex;gap:10px;align-items:center;padding:10px 14px;border-radius:8px;
+  font:13px var(--mono);background:rgba(11,38,30,.94);color:var(--mint);border:1px solid var(--line-hi);box-shadow:0 12px 40px rgba(0,0,0,.45)}
+.toast[hidden]{display:none}
+
+@media (max-width:980px){
+  section{grid-template-columns:1fr;gap:32px;padding:64px 24px}
+  .intro{position:static}
+  h1{font-size:56px}h2{font-size:36px}
+  footer{padding:40px 24px 140px}
+}
+@media (max-width:560px){
+  .bar{gap:12px}.progress{display:none}
+  .frame{padding:22px 18px 22px}
+  .item{grid-template-columns:auto 1fr}.item .chip{grid-row:auto;grid-column:2;justify-self:start;margin-top:6px}
+  .cmd{flex-wrap:wrap}.cmd code{flex-basis:100%}
+}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+ <symbol id="i-ok" viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.8"/></symbol>
+ <symbol id="i-arrow" viewBox="0 0 16 16"><path d="M3 8h10M9 4l4 4-4 4"/></symbol>
+ <symbol id="i-copy" viewBox="0 0 16 16"><path d="M5.5 5.5h8v8h-8zM10.5 5.5v-3h-8v8h3"/></symbol>
+ <symbol id="i-gh" viewBox="0 0 16 16"><path d="M6 13.5c-3 1-3-1.5-4.5-2M10 15.5v-2.4c0-.8.1-1.2-.4-1.6 2.2-.3 4.4-1 4.4-4.9 0-1-.4-1.9-1-2.6.1-.3.4-1.3-.1-2.6 0 0-.8-.3-2.7 1a9.4 9.4 0 0 0-4.9 0C3.4 1.9 2.6 2.2 2.6 2.2c-.5 1.3-.2 2.3-.1 2.6-.6.7-1 1.6-1 2.6 0 3.9 2.2 4.6 4.4 4.9-.4.4-.5.8-.5 1.4v2.8"/></symbol>
+ <symbol id="i-mark" viewBox="0 0 32 32"><path d="M5.5 25.5v-9.5a10.5 10.5 0 0 1 21 0v9.5zM20.5 6.5V3.5h3.2v5.4M11.5 25.5v-4.5a4.5 4.5 0 0 1 9 0v4.5"/><path d="M16 25.2c-1.5-.4-2.3-1.7-1.6-3.1.3.7.8.9 1.1.5.1-1.1.7-1.9 1.4-2.4-.1 1.2 1.3 2 .9 3.4-.2.8-.9 1.4-1.8 1.6z" fill="currentColor" stroke="none"/></symbol>
+</svg>
+<a class="skip" href="#get">Skip to install</a>
+
+<nav class="strip" aria-label="Sections">
+ <a href="#install"><span class="tick"></span>kiln.install</a>
+ <a href="#how"><span class="tick"></span>how.it.works</a>
+ <a href="#heal"><span class="tick"></span>self.healing</a>
+ <a href="#safety"><span class="tick"></span>safety.rules</a>
+ <a href="#chat"><span class="tick"></span>chat.models</a>
+ <a href="#requirements"><span class="tick"></span>machine.check</a>
+ <span class="gap"></span>
+ <a class="gh" href="https://github.com/ruchiradnaik/kiln"><svg class="i" aria-hidden="true"><use href="#i-gh"/></svg>github.repo</a>
+</nav>
+
+<main id="top">
+ <section id="install" aria-labelledby="h-install">
+  <div class="intro">
+   <p class="count">01<span>/ 06</span><span>v1.0.0</span></p>
+   <h1 id="h-install">Kiln</h1>
+   <p class="lede">A software factory that lives in your team's chat. Agents plan, build, test and review in a sandbox on your own machine. A person merging the pull request is the only way code reaches main.</p>
+   <ol class="help">
+    <li><span>Ask in Google Chat, Slack or Teams: <code>@kiln build fix the 500 on /orders</code>.</span></li>
+    <li><span>Your twin talks it through, one agent builds it in a fresh worktree, a second model reviews the diff blind.</span></li>
+    <li><span>A draft pull request lands with its tests and a short brief. You read it and merge it, or you don't.</span></li>
+   </ol>
+  </div>
+  <div class="frame" id="get"><span class="cx"></span>
+   <span class="label">Install: macOS and Linux</span>
+   <div class="cmd"><code id="cmd">curl -fsSL https://ruchiradnaik.github.io/kiln/install.sh | sh</code>
+    <button class="btn" id="copy" type="button" aria-label="Copy the install command"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg>Copy</button></div>
+   <p class="hint">Installs the <code>kiln</code> command (with <a href="https://docs.astral.sh/uv/">uv</a>, from this release on GitHub), adds a Kiln app, and opens the setup wizard. No sudo. Running it again upgrades. <a href="install.sh">Read the script</a> first: it is short.</p>
+   <span class="label">The setup wizard then</span>
+   <ul class="list">
+    <li class="item"><span class="n">01</span><b>Checks this machine</b><span class="chip ok">git · gh · docker</span><p>And builds the sandbox image once.</p></li>
+    <li class="item"><span class="n">02</span><b>Signs you in</b><span class="chip ok">subscription</span><p>With your own Claude and ChatGPT subscriptions. Kiln uses no API keys.</p></li>
+    <li class="item"><span class="n">03</span><b>Takes people and repositories</b><span class="chip wait">kiln.toml</span><p>Who may start work, which repos, and which log files to watch.</p></li>
+    <li class="item"><span class="n">04</span><b>Connects your chat</b><span class="chip wait">one platform</span><p>Google Chat, Slack or Microsoft Teams.</p></li>
+   </ul>
+   <div class="row">
+    <a class="go" href="https://github.com/ruchiradnaik/kiln/blob/main/INSTALL.md"><span class="sq"><svg class="i" aria-hidden="true"><use href="#i-arrow"/></svg></span><span class="tx">Install guide</span></a>
+    <a class="btn" href="https://github.com/ruchiradnaik/kiln"><svg class="i" aria-hidden="true"><use href="#i-gh"/></svg>Source on GitHub</a>
+   </div>
+  </div>
+ </section>
+
+ <section id="how" aria-labelledby="h-how">
+  <div class="intro">
+   <p class="count">02<span>/ 06</span></p>
+   <h2 id="h-how">How a request becomes a pull request</h2>
+   <p class="lede">One thread per task. Every step posts back to that thread, and every step is in a hash-chained audit log on your machine.</p>
+  </div>
+  <div class="frame"><span class="cx"></span>
+   <ol class="list">
+    <li class="item"><span class="n">01</span><b>chat.request</b><span class="chip ok">you</span><p>Someone you listed asks in a thread. Plain questions get a plain answer; <code>build</code> starts work.</p></li>
+    <li class="item"><span class="n">02</span><b>twin.discuss</b><span class="chip ok">your twin</span><p>Your twin, labelled as yours, proposes what it would build. Reply <code>@kiln go</code> or tell it what to change.</p></li>
+    <li class="item"><span class="n">03</span><b>triage.gate</b><span class="chip wait">code</span><p>Infra, design, API contract and payment changes stop here and go to a person. Rules are code, not prompts.</p></li>
+    <li class="item"><span class="n">04</span><b>plan</b><span class="chip wait">read only</span><p>A plan from the real code, posted to the thread before anything is edited.</p></li>
+    <li class="item"><span class="n">05</span><b>sandbox.build</b><span class="chip run">claude code</span><p>A fresh worktree and a fresh session in a network-isolated container. Bug fixes must turn a failing test green.</p></li>
+    <li class="item"><span class="n">06</span><b>review.blind</b><span class="chip run">codex</span><p>A second model sees only the diff, the evidence and your conventions, never the plan. Findings go back for rework, capped.</p></li>
+    <li class="item"><span class="n">07</span><b>pr.draft</b><span class="chip ok">ready for review</span><p>A draft pull request with a merge brief: risk, what changed, and the order to read it in.</p></li>
+    <li class="item"><span class="n">08</span><b>human.merge</b><span class="chip ok">only you</span><p>Kiln has no merge call. No bot account and no twin can approve.</p></li>
+   </ol>
+  </div>
+ </section>
+
+ <section id="heal" aria-labelledby="h-heal">
+  <div class="intro">
+   <p class="count">03<span>/ 06</span></p>
+   <h2 id="h-heal">It reads your logs and fixes what breaks</h2>
+   <p class="lede">Kiln tails your services' logs: OpenTelemetry, JSON or plain text. It groups failures by route and error. When one kind crosses its threshold, it opens an incident: reproduce it in a test, find the root cause, fix it, review it, open a draft PR. Never a hotfix to production.</p>
+   <ol class="help">
+    <li><span>Detection is plain code and costs nothing. A model runs only when an incident opens.</span></li>
+    <li><span>A cooldown and an hourly cap keep a noisy service from opening a flood of tasks.</span></li>
+   </ol>
+  </div>
+  <div class="frame"><span class="cx"></span>
+   <span class="label">From the first live run</span>
+<pre class="log"><span class="t">log    </span> <span class="e">POST /orders 500</span> KeyError 'item_id' <span class="t">x4</span>
+<span class="t">watch  </span> <span class="k">incident.opened</span>  /orders 5xx KeyError
+<span class="t">triage </span> bug: app.py reads item_id unchecked
+<span class="t">plan   </span> validate, answer 422, add a test
+<span class="t">build  </span> failing test first, then the fix
+<span class="t">review </span> <span class="k">codex: approve</span>, no findings
+<span class="t">publish</span> <span class="k">pr.opened</span> draft, 42 tests pass</pre>
+<pre class="log diff"><span class="del">-  # skips validation: no "item_id" raises KeyError</span>
+<span class="add">+  missing = [k for k in ("item_id", "quantity")</span>
+<span class="add">+             if k not in data]</span>
+<span class="add">+  if missing:</span>
+<span class="add">+      return JSONResponse(status_code=422, content=</span>
+<span class="add">+          {"detail": f"missing field(s): {missing}"})</span></pre>
+   <p class="hint">Point the wizard at a log file per repository, or add <code>[[logs]]</code> to <code>kiln.toml</code>.</p>
+  </div>
+ </section>
+
+ <section id="safety" aria-labelledby="h-safety">
+  <div class="intro">
+   <p class="count">04<span>/ 06</span></p>
+   <h2 id="h-safety">Rules that never bend</h2>
+   <p class="lede">Each rule is enforced in code and has a test that fails if it stops holding. A skill is an instruction a model usually follows, so no rule rests on a skill alone.</p>
+   <p class="hint" style="margin-top:20px"><a href="https://github.com/ruchiradnaik/kiln/blob/main/SAFETY.md">All ten rules, where each is enforced, and its test</a></p>
+  </div>
+  <div class="frame"><span class="cx"></span>
+   <ul class="list">
+    <li class="item"><span class="n">01</span><b>A person merges every pull request</b><span class="chip ok">no auto-merge</span><p>PRs open as drafts. A clean blind review only marks one ready.</p></li>
+    <li class="item"><span class="n">02</span><b>No secrets enter the sandbox</b><span class="chip ok">isolated</span><p>No environment but what a role names, no home folder, outbound traffic only to an allowlist.</p></li>
+    <li class="item"><span class="n">03</span><b>Infra, design, contracts and payments go to people</b><span class="chip ok">hard stop</span><p>Checked on the predicted paths and again on the real diff. A chat answer cannot lift it.</p></li>
+    <li class="item"><span class="n">04</span><b>Checks are never loosened</b><span class="chip ok">code</span><p>Deleted, skipped or weakened tests are caught; built-in checks cannot be turned off.</p></li>
+    <li class="item"><span class="n">05</span><b>Untrusted text is data</b><span class="chip ok">fail closed</span><p>Chat messages and log lines are fenced in every prompt. Anything unreadable ends with a person, never a pass.</p></li>
+    <li class="item"><span class="n">06</span><b>Your code stays on your machines</b><span class="chip ok">local</span><p>Nothing is posted anywhere but your own git remote and your chat thread. Sign-in is by subscription, never API keys.</p></li>
+   </ul>
+  </div>
+ </section>
+
+ <section id="chat" aria-labelledby="h-chat">
+  <div class="intro">
+   <p class="count">05<span>/ 06</span></p>
+   <h2 id="h-chat">Your chat, two model families</h2>
+   <p class="lede">One platform per install. Claude Code builds; Codex reviews, so a second model family checks the work. Without Codex, Claude reviews.</p>
+  </div>
+  <div class="frame"><span class="cx"></span>
+   <span class="label">Chat</span>
+   <div class="who"><b>Google Chat</b><span class="chip ok">live tested</span><p>A Chat app with a space webhook, or a service account. Requests are verified by signed token.</p></div>
+   <div class="who"><b>Slack</b><span class="chip wait">supported</span><p>The wizard creates the Slack app from a manifest; you click Allow once.</p></div>
+   <div class="who"><b>Microsoft Teams</b><span class="chip wait">supported</span><p>The wizard registers the bot with <code>az</code> and writes the app package for an admin to upload.</p></div>
+   <span class="label">Models</span>
+   <div class="who"><b>Claude Code</b><span class="chip ok">builds</span><p>Your Claude subscription, signed in once with <code>claude setup-token</code>.</p></div>
+   <div class="who"><b>Codex</b><span class="chip ok">reviews</span><p>Your ChatGPT subscription, with <code>codex login</code>. Optional.</p></div>
+  </div>
+ </section>
+
+ <section id="requirements" aria-labelledby="h-req">
+  <div class="intro">
+   <p class="count">06<span>/ 06</span></p>
+   <h2 id="h-req">What your machine needs</h2>
+   <p class="lede">The setup wizard checks each of these and says what is missing.</p>
+  </div>
+  <div class="frame"><span class="cx"></span>
+   <ul class="list">
+    <li class="item"><span class="n">01</span><b>macOS or Linux</b><span class="chip ok">required</span><p>The setup window on Linux needs GTK or Qt for Python (pywebview). Windows is not supported yet.</p></li>
+    <li class="item"><span class="n">02</span><b>git and the GitHub CLI</b><span class="chip ok">required</span><p><code>gh auth login</code> once. Kiln pushes branches and opens draft PRs as you.</p></li>
+    <li class="item"><span class="n">03</span><b>OrbStack or Docker, running</b><span class="chip ok">required</span><p>Every agent runs in a container. The wizard builds the image.</p></li>
+    <li class="item"><span class="n">04</span><b>Claude Code</b><span class="chip ok">required</span><p><code>npm install -g @anthropic-ai/claude-code</code></p></li>
+    <li class="item"><span class="n">05</span><b>Codex</b><span class="chip wait">recommended</span><p><code>npm install -g @openai/codex</code></p></li>
+    <li class="item"><span class="n">06</span><b>A chat workspace you can add an app to</b><span class="chip ok">required</span><p>And a public https address for the hub, for example a Cloudflare tunnel.</p></li>
+   </ul>
+   <span class="label">Experimental</span>
+   <div class="who"><b>GitHub Actions runners</b><span class="chip bad">off by default</span><p>For teams: each person's twin can run a job on a just-in-time runner on their own machine, with a GitHub-hosted fallback for incidents at night using that person's own stored token. Shipped in v1, not yet run live.</p></div>
+  </div>
+ </section>
+</main>
+
+<footer>
+ <span class="mark"><svg class="i" aria-hidden="true"><use href="#i-mark"/></svg>KILN</span>
+ <span class="grow">v1.0.0 · Apache-2.0</span>
+ <a href="https://github.com/ruchiradnaik/kiln#readme">README</a>
+ <a href="https://github.com/ruchiradnaik/kiln/blob/main/INSTALL.md">INSTALL</a>
+ <a href="https://github.com/ruchiradnaik/kiln/blob/main/SAFETY.md">SAFETY</a>
+ <a href="https://github.com/ruchiradnaik/kiln/releases">Releases</a>
+ <a href="https://github.com/ruchiradnaik/kiln/issues">Issues</a>
+</footer>
+
+<div class="bar" role="navigation" aria-label="Quick">
+ <span class="mark"><svg class="i" aria-hidden="true"><use href="#i-mark"/></svg>KILN</span>
+ <span class="progress" id="progress" aria-hidden="true"></span>
+ <a class="go" href="#get" id="bar-go"><span class="sq"><svg class="i" aria-hidden="true"><use href="#i-arrow"/></svg></span><span class="tx">Install</span></a>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<script>
+const $=id=>document.getElementById(id);
+const secs=[...document.querySelectorAll('main section')],links=[...document.querySelectorAll('.strip a:not(.gh)')];
+$('progress').innerHTML=secs.map(()=>'<i></i>').join('');
+function mark(i){links.forEach((a,j)=>a.setAttribute('aria-current',j==i));[...$('progress').children].forEach((p,j)=>p.className=j==i?'cur':j<i?'done':'')}
+const io=new IntersectionObserver(es=>{for(const e of es)if(e.isIntersecting)mark(secs.indexOf(e.target))},{rootMargin:'-45% 0px -50% 0px'});
+secs.forEach(s=>io.observe(s));mark(0);
+let t;function toast(msg){$('toast').textContent=msg;$('toast').hidden=false;clearTimeout(t);t=setTimeout(()=>$('toast').hidden=true,2200)}
+$('copy').addEventListener('click',async()=>{const text=$('cmd').textContent;
+ try{await navigator.clipboard.writeText(text);toast('Copied. Paste it in a terminal.')}
+ catch{const r=document.createRange();r.selectNodeContents($('cmd'));const s=getSelection();s.removeAllRanges();s.addRange(r);toast('Selected. Press Cmd+C (Ctrl+C on Linux) to copy.')}});
+</script>
+</body></html>
