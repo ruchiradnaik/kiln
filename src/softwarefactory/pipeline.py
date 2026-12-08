@@ -188,9 +188,23 @@ class Pipeline:
         try:
             d.claims.claim(task.id, list(verdict.affected_paths) or ["*"])
         except ClaimConflict as exc:
+            task.parked = {"text": text, "plan": plan, "kind": verdict.kind, "paths": list(verdict.affected_paths)}
+            d.store.save(task)
             d.notify.post(task, f"Waiting: {exc}. I will not edit the same files as another task.")
-            return task  # stays planned; retried by `run_claimed` when the other task ends
+            return task  # stays planned; `resume_parked` builds it once the other task lets go of the files
         return self.build(task, text, plan, verdict.kind, pre)
+
+    def resume_parked(self, task: Task) -> Task:
+        """A planned task that waited for another task's files: build it now if they are free, from the plan it already has."""
+        p = task.parked
+        try:
+            self.d.claims.claim(task.id, p["paths"] or ["*"])
+        except ClaimConflict:
+            return task  # still taken: try again on the next tick, without telling chat again
+        task.parked = {}
+        self.d.store.save(task)
+        self.d.notify.post(task, "The files are free now. Building.")
+        return self.build(task, p["text"], p["plan"], p["kind"], self.gate.evaluate(p["paths"], "", p["kind"]))
 
     # ---- decompose: an approved spec becomes independent tasks, each with its own worktree, claim and PR
     def _decompose(self, task: Task, text: str) -> list[dict] | None:

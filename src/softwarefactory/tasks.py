@@ -66,6 +66,9 @@ class Task:
     head: str = ""  # the commit the factory pushed; a different head on the PR means a person pushed
     ci: str = ""  # last CI result reported: passed | failed
     changes_at: str = ""  # when a person last asked for changes on the PR that the factory already reworked
+    parked: dict = field(
+        default_factory=dict
+    )  # planned but its files are claimed by another task: what to build once they are free
 
 
 FILLER = {

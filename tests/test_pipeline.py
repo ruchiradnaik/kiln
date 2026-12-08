@@ -200,6 +200,12 @@ def test_a_second_task_cannot_take_files_another_task_holds(deps):
     deps.claims.claim("other-task", ["app/users.py"])
     t = run(deps, agents())
     assert t.state is State.PLANNED and "Waiting" in deps.notify.posts[-1] and not deps.worktrees.path(t.id).exists()
+    pl = Pipeline(deps)
+    n = len(deps.notify.posts)
+    assert pl.resume_parked(t).state is State.PLANNED and len(deps.notify.posts) == n  # still held: no new chat post
+    deps.claims.release("other-task")
+    t = pl.resume_parked(deps.store.get(t.id))
+    assert t.state is not State.PLANNED and not t.parked and deps.worktrees.path(t.id).exists()  # built from the saved plan
 
 
 def test_red_to_green_is_enforced_for_bug_fixes_when_a_test_command_is_set(deps):

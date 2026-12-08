@@ -19,7 +19,7 @@ from .github import hostrun
 from .knowledge import conventions_for
 from .pipeline import Deps, Pipeline
 from .service import Service
-from .tasks import TaskStore
+from .tasks import State, TaskStore
 from .worktrees import Worktrees
 
 
@@ -123,6 +123,10 @@ def tick(
     """Everything that happens without a person: watch open PRs, start scheduled tasks that are due. The weekly retro also refreshes the
     twins' personas."""
     out = github.watch_once(store, pipeline_for, run, lambda repo: vcs.build(cfg, run))
+    for t in store.all():  # a task parked on another task's files goes ahead once that task is merged or closed
+        if t.state is State.PLANNED and t.parked:
+            if pipeline_for(t.repo).resume_parked(t).state is not State.PLANNED:
+                out.append(f"{t.id}: resumed")
     for s in schedule.due(cfg.schedules, store.all(), now()):
         ev = schedule.retro_evidence(store.all(), audit) if s.name == "retro" else ""
         trig = schedule.trigger_for(s, now(), ev)
