@@ -1,13 +1,13 @@
-"""GitHub: the draft PR is opened as the factory, and the watcher turns what happens on GitHub into task events without ever merging."""
+"""GitHub: the draft PR is opened as Kiln, and the watcher turns what happens on GitHub into task events without ever merging."""
 
 import json
 
 import pytest
 from test_pipeline import agents, run
 
-from softwarefactory.github import GhPublisher, ci_result, watch_once
-from softwarefactory.pipeline import Pipeline
-from softwarefactory.tasks import State, Task
+from kiln.github import GhPublisher, ci_result, watch_once
+from kiln.pipeline import Pipeline
+from kiln.tasks import State, Task
 
 
 def test_the_publisher_commits_pushes_and_opens_a_draft_only():
@@ -17,12 +17,12 @@ def test_the_publisher_commits_pushes_and_opens_a_draft_only():
         calls.append(argv)
         return 0, "abc123\n" if argv[1] == "rev-parse" else "https://github.com/o/r/pull/7\n" if argv[0] == "gh" else ""
 
-    t = Task("t1", {}, "title", branch="factory/t1", worktree="/wt")
+    t = Task("t1", {}, "title", branch="kiln/t1", worktree="/wt")
     assert GhPublisher(fake, "main").open_draft_pr(t, "title", "body") == "https://github.com/o/r/pull/7"
     assert t.head == "abc123"
     gh = next(c for c in calls if c[0] == "gh")
     assert "--draft" in gh and gh[gh.index("--base") + 1] == "main" and "merge" not in gh and "ready" not in " ".join(gh)
-    assert any(c[-2:] == ["origin", "factory/t1"] for c in calls)
+    assert any(c[-2:] == ["origin", "kiln/t1"] for c in calls)
 
 
 def test_a_failed_push_is_an_error_not_a_pr():

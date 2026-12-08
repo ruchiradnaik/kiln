@@ -2,14 +2,14 @@ import subprocess
 
 import pytest
 
-from softwarefactory import config
-from softwarefactory.actors import human
-from softwarefactory.audit import AuditLog
-from softwarefactory.claims import ClaimTable
-from softwarefactory.pipeline import Deps
-from softwarefactory.tasks import TaskStore
-from softwarefactory.triggers import Trigger
-from softwarefactory.worktrees import Worktrees
+from kiln import config
+from kiln.actors import human
+from kiln.audit import AuditLog
+from kiln.claims import ClaimTable
+from kiln.pipeline import Deps
+from kiln.tasks import TaskStore
+from kiln.triggers import Trigger
+from kiln.worktrees import Worktrees
 
 
 def git(cwd, *args):
@@ -33,8 +33,8 @@ def repo(tmp_path):
 
 @pytest.fixture
 def cfg(tmp_path, repo):
-    (tmp_path / "factory.toml").write_text('repo = "repo"\ntriggerers = ["ruchir"]\nmax_rework_rounds = 2\n')
-    return config.load(tmp_path / "factory.toml")
+    (tmp_path / "kiln.toml").write_text('repo = "repo"\ntriggerers = ["ruchir"]\nmax_rework_rounds = 2\n')
+    return config.load(tmp_path / "kiln.toml")
 
 
 class Chat:

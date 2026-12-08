@@ -6,11 +6,11 @@ import json
 import pytest
 from conftest import git
 
-from softwarefactory import workforce
-from softwarefactory.actors import Actor, HumanOnly, human
-from softwarefactory.coordinator import Coordinator, Refused
-from softwarefactory.review import Review, ReviewFinding
-from softwarefactory.twins import parse_codeowners
+from kiln import workforce
+from kiln.actors import Actor, HumanOnly, human
+from kiln.coordinator import Coordinator, Refused
+from kiln.review import Review, ReviewFinding
+from kiln.twins import parse_codeowners
 
 SPLIT = json.dumps({
     "contract": [{"path": "app/contracts.py", "content": "def export_csv(rows: list[dict]) -> str:\n    raise NotImplementedError\n"}],
@@ -55,7 +55,7 @@ def wf(tmp_path, repo):
     return w
 
 
-def commit(repo, name, files, base="factory/csv-export"):
+def commit(repo, name, files, base="kiln/csv-export"):
     """A twin's checkpoint: a commit on its own branch, cut from the integration branch."""
     wt = repo.parent / f"wt-{name.replace('/', '-')}"
     if not wt.exists():
@@ -78,7 +78,7 @@ def started(wf):
 
 def test_contract_first_then_two_claims_with_no_overlap(wf, repo, started):
     f, _, _ = started
-    assert "NotImplementedError" in git(repo, "show", "factory/csv-export:app/contracts.py")
+    assert "NotImplementedError" in git(repo, "show", "kiln/csv-export:app/contracts.py")
     assert wf.co.held("api") == {"csv-export#contract": ["app/contracts.py"], "csv-export#0": ["app/csv_out.py", "tests/test_csv_out.py"],
                                  "csv-export#1": ["app/routes_csv.py"]}  # fmt: skip
     assert "Split into 2 pieces" in wf.said[0] and any(e["event"] == "contract.recorded" for e in wf.co.audit.read())
@@ -92,7 +92,7 @@ def test_a_contract_that_does_not_compile_starts_nothing(wf, repo):
     d["contract"][0]["content"] = "def broken(:\n"
     with pytest.raises(Refused, match="does not compile"):
         wf.start("k", "bad", workforce.parse_split(json.dumps(d)), ["ana", "ben"], "C/1")
-    assert "factory/bad" not in git(repo, "branch") and wf.co.held("default") == {}
+    assert "kiln/bad" not in git(repo, "branch") and wf.co.held("default") == {}
 
 
 def test_two_twins_build_concurrently_sync_and_trade_a_change_request(wf, repo, started):
@@ -150,10 +150,10 @@ def test_integration_routes_findings_to_owners_then_opens_one_pr_with_co_authors
     wf.done("ben", rework["id"])
     url = wf.integrate(f["id"], lambda wt: [], lambda d, wt: reviews.pop(0), lambda *a: opened.append(a) or "https://pr/9",
                        regenerate=(("sh", "-c", "echo lock > uv.lock"),), emails={"ana": "ana@x.io"})  # fmt: skip
-    assert url == "https://pr/9" and opened[0][0] == "factory/csv-export"
-    log = git(repo, "log", "-1", "--format=%B", "factory/csv-export")
+    assert url == "https://pr/9" and opened[0][0] == "kiln/csv-export"
+    log = git(repo, "log", "-1", "--format=%B", "kiln/csv-export")
     assert "Co-authored-by: ana <ana@x.io>" in log and "Co-authored-by: ben <ben>" in log
-    assert "uv.lock" in git(repo, "show", "--name-only", "--format=", "factory/csv-export~1")  # regenerated once, at integration
+    assert "uv.lock" in git(repo, "show", "--name-only", "--format=", "kiln/csv-export~1")  # regenerated once, at integration
     assert wf.said[-1].startswith("One draft PR")
 
 
@@ -170,7 +170,7 @@ def test_a_worker_reaches_its_piece_over_http_and_only_its_own(wf, repo, started
     import urllib.error
     import urllib.request
 
-    from softwarefactory import coordinator
+    from kiln import coordinator
 
     _, ja, jb = started
     server = coordinator.serve(wf.co, port=0, wf=wf)

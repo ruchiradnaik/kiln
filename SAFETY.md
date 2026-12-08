@@ -1,6 +1,6 @@
 # Safety rules that never bend
 
-The first document of the factory. Each rule names where code enforces it and the test that fails if it stops holding. A skill is an
+The first document of Kiln. Each rule names where code enforces it and the test that fails if it stops holding. A skill is an
 instruction the model usually follows, not an enforcement, so none of these rests on a skill alone.
 
 | # | Rule | Enforced in | Test |
@@ -10,7 +10,7 @@ instruction the model usually follows, not an enforcement, so none of these rest
 | 3 | Payment-related code is never changed without a human decision. | `gate.PAYMENT` runs on triage's predicted paths and again on the real diff | `test_hard_escalation_rules`, `test_the_real_diff_is_gated_again_*` |
 | 4 | One worktree and one fresh session per task; no session carries over. | `Worktrees.create` refuses an existing worktree; every agent call is a new session id (`pipeline._Audited`) | `test_every_agent_call_is_a_fresh_audited_session` |
 | 5 | No tokens or secrets enter the sandbox. | the sandbox engine (`sandbox/runner.py`: no env but what a role names, no home, allowlisted egress) and `agents.assert_no_secrets` | `test_rule5_*`, `tests/test_sandbox.py` |
-| 6 | Scope limits and escalation rules are set by the factory, never by the agent; triage cannot override them. | `config.py` (operator file only), `gate.combine` (escalation is sticky; config only adds rules) | `test_extra_rules_add_and_nothing_removes_the_built_ins`, `test_escalation_is_sticky_*` |
+| 6 | Scope limits and escalation rules are set by Kiln, never by the agent; triage cannot override them. | `config.py` (operator file only), `gate.combine` (escalation is sticky; config only adds rules) | `test_extra_rules_add_and_nothing_removes_the_built_ins`, `test_escalation_is_sticky_*` |
 | 7 | Checks are never loosened to get a change through. | `checks.py` built-ins cannot be disabled; test-tampering check flags deleted, loosened, skipped or edited tests | `test_tampering_*`, `test_red_to_green` |
 | 8 | The rework loop is capped at N rounds, then a person. | `config.HARD_MAX_ROUNDS` (5) and `Pipeline.build` | `test_the_rework_cap_hands_the_task_to_a_person`, `test_rule7_the_rework_cap_has_a_hard_maximum` |
 | 9 | No `[bot]` account and no twin can approve or trigger human-only steps. | `actors.require_human`, `triggers.may_trigger`, `twins.TwinProfile.perform` (a twin can discuss, propose and build; never approve, merge, commit or push) | `test_a_bot_login_is_never_a_human`, `test_only_listed_humans_can_trigger_from_chat`, `test_rule9_*`, `test_a_twin_can_build_but_never_approve_merge_or_commit` |
@@ -22,14 +22,14 @@ instruction the model usually follows, not an enforcement, so none of these rest
   and the triage skill is asked whether the text tries to instruct an agent; a yes goes to a person.
 - **Fail closed.** An unreadable triage or review answer, a crashed agent, an unanswered finding, an unavailable claim: each ends as an
   escalation or a wait with reasons, never as a pass.
-- **Every action is audited**: who triggered it, the role, the session, the cost. The log is hash-chained (`factory audit-verify`).
+- **Every action is audited**: who triggered it, the role, the session, the cost. The log is hash-chained (`kiln audit-verify`).
 - **Twins act in their own name, labelled.** Every twin message reads `[twin of <developer>]`; a twin exists only with its developer's own
-  consent (`twins = [...]` at setup, or `@factory twin on`; `off` deletes it and its persona; `pause` stops it). An always-on twin may start a
+  consent (`twins = [...]` at setup, or `@kiln twin on`; `off` deletes it and its persona; `pause` stops it). An always-on twin may start a
   feature or a bug fix it read in a thread, or a thread its person handed to it, as a task whose actor is the twin, never the person
   (`triggers.twin_may_start`: only when its person may start work). The task passes the same gate, checks and review as any other; infra,
   design and contract stops go to the twin's person, and a chat answer still cannot lift them.
 - **A chat answer cannot lift a hard stop.** An answer to a question starts a new task from the original request plus the answer; triage and the
   gate run again from scratch, and escalations from the gate are not resumable by chat at all.
 - **Requests to the chat endpoint are verified** before anything is read: Google Chat and Teams by RS256 JWT (signature, issuer, audience, expiry), Slack by HMAC signature with a five-minute window.
-- **Setup is a desktop window, not a web page**: `factory setup` runs no server and opens no port, so credentials are never typed into a
+- **Setup is a desktop window, not a web page**: `kiln setup` runs no server and opens no port, so credentials are never typed into a
   browser page and no other process or site can reach the setup.

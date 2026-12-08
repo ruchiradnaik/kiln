@@ -6,8 +6,8 @@ import threading
 import pytest
 from test_coordinator import NOW, task, trig
 
-from softwarefactory import coordinator
-from softwarefactory.coordinator import Coordinator
+from kiln import coordinator
+from kiln.coordinator import Coordinator
 
 
 def pair(tmp_path, **kw):

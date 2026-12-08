@@ -6,10 +6,10 @@ import json
 import pytest
 from conftest import chat_trigger, git
 
-from softwarefactory.actors import FACTORY, HumanOnly, from_login, human
-from softwarefactory.agents import FakeAgent
-from softwarefactory.pipeline import Pipeline
-from softwarefactory.tasks import State
+from kiln.actors import FACTORY, HumanOnly, from_login, human
+from kiln.agents import FakeAgent
+from kiln.pipeline import Pipeline
+from kiln.tasks import State
 
 TRIAGE_OK = json.dumps(
     {"kind": "bug", "fixable": True, "confidence": 0.9, "reasoning": "missing 404", "affected_paths": ["app/users.py"]}
@@ -73,7 +73,7 @@ def test_a_task_goes_from_chat_to_a_draft_pr_and_only_a_human_merges_it(deps):
     t = run(deps, agents())
     assert t.state is State.IN_REVIEW and t.pr_url and t.rework_rounds == 0
     assert deps.publisher.opened and "Only a person can merge" in deps.notify.posts[-1]
-    assert "factory/" + t.id in git(deps.cfg.repo, "branch")
+    assert "kiln/" + t.id in git(deps.cfg.repo, "branch")
     assert (deps.worktrees.path(t.id) / "tests" / "test_users_1.py").exists()
     assert git(deps.cfg.repo, "status", "--porcelain") == ""  # the main checkout was never touched
     Pipeline(deps).on_ci(t.id, True)
@@ -220,8 +220,8 @@ def test_red_to_green_is_enforced_for_bug_fixes_when_a_test_command_is_set(deps)
 
 def test_bytecode_from_running_tests_never_enters_the_change(deps):
     """Live run: pytest in the worktree wrote tests/__pycache__/*.pyc, which red-to-green took for a new test and git would have added."""
-    from softwarefactory import checks
-    from softwarefactory.sandbox.runner import NO_CACHE_ENV, sandbox_env
+    from kiln import checks
+    from kiln.sandbox.runner import NO_CACHE_ENV, sandbox_env
 
     assert NO_CACHE_ENV.items() <= sandbox_env("http://p:1").items()
     assert checks.NOT_SOURCE.search("tests/__pycache__/test_users.cpython-311.pyc") and not checks.NOT_SOURCE.search(

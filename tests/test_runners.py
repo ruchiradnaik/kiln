@@ -6,8 +6,8 @@ import json
 import pytest
 from test_coordinator import NOW, trig
 
-from softwarefactory import runners, worker
-from softwarefactory.coordinator import Coordinator, Refused
+from kiln import runners, worker
+from kiln.coordinator import Coordinator, Refused
 
 
 def gh_fake(calls, jit="ENC"):
@@ -22,9 +22,9 @@ def test_the_hub_mints_a_one_job_runner_for_one_person_and_dispatches_the_workfl
     calls = []
     assert runners.Hub(gh_fake(calls), "o/r").jit("Ana@x.io", "j1") == "ENC"
     mint, dispatch = calls
-    assert mint[4] == "repos/o/r/actions/runners/generate-jitconfig" and "labels[]=factory-ana-x-io" in mint
-    assert dispatch[4] == "repos/o/r/actions/workflows/factory-worker.yml/dispatches"
-    assert "inputs[job]=j1" in dispatch and "inputs[runner]=factory-ana-x-io" in dispatch
+    assert mint[4] == "repos/o/r/actions/runners/generate-jitconfig" and "labels[]=kiln-ana-x-io" in mint
+    assert dispatch[4] == "repos/o/r/actions/workflows/kiln-worker.yml/dispatches"
+    assert "inputs[job]=j1" in dispatch and "inputs[runner]=kiln-ana-x-io" in dispatch
     with pytest.raises(RuntimeError):
         runners.Hub(lambda argv: (0, "{}"), "o/r").jit("a", "j")
     with pytest.raises(ValueError):
@@ -36,7 +36,7 @@ def test_the_workflow_runs_on_the_persons_runner_or_hosted_with_that_persons_own
     assert (
         """fromJSON(format('["self-hosted","{0}"]', inputs.runner))""" in y and "'ubuntu-latest'" in y and "contents: read" in y
     )
-    assert "secrets[format('FACTORY_CLAUDE_TOKEN_{0}', inputs.owner)]" in y and 'factory work --job "${{ inputs.job }}"' in y
+    assert "secrets[format('FACTORY_CLAUDE_TOKEN_{0}', inputs.owner)]" in y and 'kiln work --job "${{ inputs.job }}"' in y
     assert runners.secret_names("ana@x.io") == ("FACTORY_CLAUDE_TOKEN_ANA_X_IO", "FACTORY_WORKER_TOKEN_ANA_X_IO")
 
 
@@ -50,8 +50,8 @@ def test_tokens_are_stored_on_stdin_never_on_the_command_line():
 
 
 def incident(key="incident:api:/x:abc"):
-    from softwarefactory.actors import FACTORY
-    from softwarefactory.triggers import Trigger
+    from kiln.actors import FACTORY
+    from kiln.triggers import Trigger
 
     return Trigger("incident", key, "3 500s on /x", FACTORY, "C1/ops", "api")
 

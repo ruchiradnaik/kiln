@@ -10,9 +10,9 @@ import urllib.request
 
 import pytest
 
-from softwarefactory import gchat, inbound
-from softwarefactory.chat import Platform
-from softwarefactory.gchat import AuthError, GChatAdapter, Jwks, parse_event, verify_jwt
+from kiln import gchat, inbound
+from kiln.chat import Platform
+from kiln.gchat import AuthError, GChatAdapter, Jwks, parse_event, verify_jwt
 
 P = 93701133909962698993439296777424832149198772354257376224376652534059727575521
 Q = 98417093284000135405537678721322792232847902554227124756214613709104973432257
@@ -97,7 +97,7 @@ def test_if_googles_keys_cannot_be_fetched_the_request_is_refused():
 
 
 def event(
-    text="@factory build x", arg=" build x", user="ruchir@example.com", thread="spaces/S1/threads/T1", kind="HUMAN", reply=True
+    text="@kiln build x", arg=" build x", user="ruchir@example.com", thread="spaces/S1/threads/T1", kind="HUMAN", reply=True
 ):
     return {
         "type": "MESSAGE",
@@ -119,18 +119,18 @@ def test_events_become_messages_in_both_shapes_and_other_events_are_ignored():
         "S1",
         "T1",
         "ruchir@example.com",
-        "@factory build x",
+        "@kiln build x",
         False,
     )
     addon = {"chat": {"messagePayload": {"space": {"name": "spaces/S1"}, "message": event()["message"]}}}
     assert parse_event(addon) == m
     assert parse_event(event(kind="BOT")).user_is_bot
     assert parse_event({"type": "ADDED_TO_SPACE", "space": {"name": "spaces/S1"}}) is None
-    assert parse_event(event(arg="  ")).text == "@factory"  # a bare mention
+    assert parse_event(event(arg="  ")).text == "@kiln"  # a bare mention
     assert parse_event(event(reply=False)).thread == gchat.MAIN  # every top-level message: one conversation in the chat itself
     plain = event()
     del plain["message"]["argumentText"]
-    assert parse_event(plain).text == "@factory build x"
+    assert parse_event(plain).text == "@kiln build x"
 
 
 def test_posts_go_into_the_same_thread_and_history_keeps_both_sides(tmp_path):
@@ -142,7 +142,7 @@ def test_posts_go_into_the_same_thread_and_history_keeps_both_sides(tmp_path):
     assert url.endswith("&messageReplyOption=REPLY_MESSAGE_FALLBACK_TO_NEW_THREAD") and body["thread"] == {
         "name": "spaces/S1/threads/T1"
     }
-    assert [(m.user, m.text) for m in a.history("S1", "T1")] == [("ruchir@example.com", "@factory build x"), ("factory", "hello")]
+    assert [(m.user, m.text) for m in a.history("S1", "T1")] == [("ruchir@example.com", "@kiln build x"), ("factory", "hello")]
     assert a.history("S1", "other") == []
     a.post("S1", "T1", "x" * 9000)
     assert len(sent[1][1]["text"]) < 4096
@@ -179,7 +179,7 @@ def test_the_endpoint_answers_fast_refuses_what_it_cannot_verify_and_hands_messa
         assert post("/chat", event(), auth="Bearer forged") == 401 and not seen
         assert post("/other", event()) == 404
         assert post("/chat", event()) == 200
-        assert done.wait(5) and seen[0].text == "@factory build x"
+        assert done.wait(5) and seen[0].text == "@kiln build x"
         assert post("/chat", {"type": "REMOVED_FROM_SPACE"}) == 200
     finally:
         server.shutdown()

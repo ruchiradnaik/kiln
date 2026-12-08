@@ -7,10 +7,10 @@ from pathlib import Path
 import pytest
 from test_pipeline import agents, run
 
-from softwarefactory import pipeline
-from softwarefactory.agents import FakeAgent
-from softwarefactory.sandbox.runner import ROLES
-from softwarefactory.tasks import State
+from kiln import pipeline
+from kiln.agents import FakeAgent
+from kiln.sandbox.runner import ROLES
+from kiln.tasks import State
 
 SKILLS = Path(pipeline.SKILLS)
 NAMES = sorted(p.parent.name for p in SKILLS.glob("*/SKILL.md"))
@@ -24,9 +24,9 @@ def test_every_skill_has_frontmatter_that_matches_its_folder_and_says_when_to_us
 
 
 def test_the_index_lists_every_skill_and_only_real_ones():
-    index = (SKILLS / "using-factory" / "SKILL.md").read_text()
+    index = (SKILLS / "using-kiln" / "SKILL.md").read_text()
     listed = set(re.findall(r"`([a-z-]+)`", index)) & set(NAMES)
-    assert set(NAMES) - {"using-factory"} <= listed
+    assert set(NAMES) - {"using-kiln"} <= listed
     for name in re.findall(r"\| `([a-z-]+)` \|", index):
         assert name in NAMES
 

@@ -6,8 +6,8 @@ import json
 
 import pytest
 
-from softwarefactory import config, platforms, signin, slack, teams
-from softwarefactory.chat import Message
+from kiln import config, platforms, signin, slack, teams
+from kiln.chat import Message
 
 SECRET = "shh"
 NOW = 1_700_000_000.0
@@ -50,7 +50,7 @@ def test_slack_mention_becomes_a_message_with_the_senders_email_and_threads_by_t
     _, http, _ = sl
     body = mention()
     m = http(sign(body), body)[2]
-    assert m == Message("slack", "C1", "1700.5", "ruchir@example.com", "@factory build the thing", False)
+    assert m == Message("slack", "C1", "1700.5", "ruchir@example.com", "@kiln build the thing", False)
     body = mention(thread_ts="1600.1")
     assert http(sign(body), body)[2].thread == "1600.1"
 
@@ -67,7 +67,7 @@ def test_slack_ignores_bots_edits_retries_and_other_events(sl):
     body = mention()
     assert http({**sign(body), "x-slack-retry-num": "1"}, body)[2] is None
     dm = mention(type="message", channel_type="im", text="build x")
-    assert http(sign(dm), dm)[2].text == "@factory build x"
+    assert http(sign(dm), dm)[2].text == "@kiln build x"
 
 
 def test_slack_posts_into_the_thread_and_a_scheduled_post_starts_a_new_message(sl):
@@ -112,7 +112,7 @@ def test_teams_requires_a_microsoft_token_and_reads_the_activity(tmp_path):
     http = teams.make_http("app", ad, J())
     assert http({"authorization": "Bearer bad"}, activity())[0] == 401
     status, _, m = http({"authorization": "Bearer good"}, activity())
-    assert status == 200 and m == Message("teams", "19:chan@thread.tacv2", "1700", "oid-1", "@factory build x", False)
+    assert status == 200 and m == Message("teams", "19:chan@thread.tacv2", "1700", "oid-1", "@kiln build x", False)
     assert http({"authorization": "Bearer good"}, activity(type="conversationUpdate"))[2] is None
     assert http({"authorization": "Bearer good"}, activity(conversation={"id": "a:1"}))[2].thread == "main"
     assert ad.known() == {"19:chan@thread.tacv2": "https://smba.example/emea/", "a:1": "https://smba.example/emea/"}

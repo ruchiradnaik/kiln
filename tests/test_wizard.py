@@ -1,13 +1,13 @@
-"""`render` (the factory.toml text) and `checks`; the questions are asked in the desktop wizard (test_desktop.py)."""
+"""`render` (Kiln.toml text) and `checks`; the questions are asked in the desktop wizard (test_desktop.py)."""
 
-from softwarefactory import config, signin, wizard
+from kiln import config, signin, wizard
 
 NONE = lambda name: None  # noqa: E731 - nothing is installed
 REPO = {"name": "api", "path": ".", "description": "the users API", "test_command": "pytest -q"}
 
 
 def load(tmp_path, **answers):
-    f = tmp_path / "factory.toml"
+    f = tmp_path / "kiln.toml"
     f.write_text(wizard.render({"triggerers": ["me@x.io"], "repos": [REPO], "reviewer": "codex", **answers}))
     return config.load(f), f.read_text()
 

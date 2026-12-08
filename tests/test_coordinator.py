@@ -7,10 +7,10 @@ import urllib.request
 
 import pytest
 
-from softwarefactory import coordinator
-from softwarefactory.actors import human
-from softwarefactory.coordinator import Coordinator, Refused
-from softwarefactory.triggers import Trigger
+from kiln import coordinator
+from kiln.actors import human
+from kiln.coordinator import Coordinator, Refused
+from kiln.triggers import Trigger
 
 NOW = [1000.0]
 

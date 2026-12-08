@@ -6,9 +6,9 @@ from types import SimpleNamespace
 
 from test_service import pipe, rig  # noqa: F401 - the fixture
 
-from softwarefactory import persona, wiring
-from softwarefactory.agents import FakeAgent
-from softwarefactory.twins import TwinProfile, TwinStore
+from kiln import persona, wiring
+from kiln.agents import FakeAgent
+from kiln.twins import TwinProfile, TwinStore
 
 VTT = """WEBVTT
 
@@ -64,12 +64,12 @@ def test_the_twin_prompt_carries_the_persona_and_the_twin_store_never_saves_it(r
     r = rig("PROPOSAL: do it")
     pipe(deps)
     persona.PersonaStore(deps.cfg.state_dir / "personas").save("ruchir", persona.Persona("dry humour", "one-line goals"))
-    r.say("@factory twin on")
-    assert r.say("@factory build x").startswith("[twin of ruchir]")
+    r.say("@kiln twin on")
+    assert r.say("@kiln build x").startswith("[twin of ruchir]")
     assert "dry humour" in r.twin.calls[0]["prompt"] and "one-line goals" in r.twin.calls[0]["prompt"]
     r.twins.opt_in(TwinProfile("sam", persona="secret style"))
     assert "secret style" not in (r.twins.root / "sam.json").read_text()
-    r.say("@factory twin off")
+    r.say("@kiln twin off")
     assert persona.PersonaStore(deps.cfg.state_dir / "personas").get("ruchir") == persona.Persona()  # off deletes the persona too
 
 

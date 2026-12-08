@@ -5,8 +5,8 @@ from dataclasses import replace
 import pytest
 from test_github import open_pr, pl  # noqa: F401 - the fixture
 
-from softwarefactory import config, github, vcs
-from softwarefactory.tasks import State
+from kiln import config, github, vcs
+from kiln.tasks import State
 
 
 def test_github_is_the_default_and_planned_adapters_fail_at_start(deps):

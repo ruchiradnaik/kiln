@@ -6,11 +6,11 @@ Multiplayer is [PLAN_MULTIPLAYER.md](PLAN_MULTIPLAYER.md).
 
 ## Today
 
-- `twins.py`: profile from CODEOWNERS and git history; `@factory twin on|off`; discusses, posts `PROPOSAL:`, builds after `go`.
-- `review.py`: Codex blind review inside the factory; rework capped at 3 (max 5). Findings never reach the PR.
+- `twins.py`: profile from CODEOWNERS and git history; `@kiln twin on|off`; discusses, posts `PROPOSAL:`, builds after `go`.
+- `review.py`: Codex blind review inside Kiln; rework capped at 3 (max 5). Findings never reach the PR.
 - `github.py`: `gh` draft PR + watcher. GitHub only.
 - `wizard.py`, `setup_ui/`: Google Chat needs a webhook URL per space pasted into an env var; Slack and Teams need tokens pasted.
-- `tunnel.py`: a named Cloudflare tunnel kept alive by `factory serve`.
+- `tunnel.py`: a named Cloudflare tunnel kept alive by `kiln serve`.
 
 ## Phases
 

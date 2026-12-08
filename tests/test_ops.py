@@ -7,22 +7,22 @@ from types import SimpleNamespace
 import pytest
 from test_pipeline import agents, run
 
-from softwarefactory import bench, config, diagnose, release, repos, schedule, wiring
-from softwarefactory.actors import FACTORY
-from softwarefactory.agents import FakeAgent
-from softwarefactory.pipeline import stage_skills
-from softwarefactory.tasks import State
-from softwarefactory.triggers import Trigger, parse_command
-from softwarefactory.twins import TwinProfile, TwinStore
+from kiln import bench, config, diagnose, release, repos, schedule, wiring
+from kiln.actors import FACTORY
+from kiln.agents import FakeAgent
+from kiln.pipeline import stage_skills
+from kiln.tasks import State
+from kiln.triggers import Trigger, parse_command
+from kiln.twins import TwinProfile, TwinStore
 
 
 def cfg_two(tmp_path, **extra):
-    (tmp_path / "factory.toml").write_text(
+    (tmp_path / "kiln.toml").write_text(
         'triggerers = ["a"]\n'
         + "".join(f"{k} = {v}\n" for k, v in extra.items())
         + '[repos.api]\npath = "api"\ndescription = "users API"\n[repos.web]\npath = "web"\nbase_branch = "trunk"\ntest_command = ["npm", "test"]\n'
     )
-    return config.load(tmp_path / "factory.toml")
+    return config.load(tmp_path / "kiln.toml")
 
 
 def test_routing_names_a_repo_only_when_the_request_makes_it_clear(tmp_path):
@@ -50,16 +50,16 @@ def test_a_repo_config_carries_its_own_branch_and_commands_and_shares_the_safety
 
 
 def test_commands_are_parsed_from_a_mention():
-    assert parse_command("@factory build a retry") == ("build", "a retry") and parse_command("<@factory> go") == ("go", "")
-    assert parse_command("@factory twin on") == ("twin", "on") and parse_command("@factory yes.") == ("go", "")
-    assert parse_command("@factory A, the 404 one") == ("say", "A, the 404 one") and parse_command("@factory repo:api") == (
+    assert parse_command("@kiln build a retry") == ("build", "a retry") and parse_command("<@kiln> go") == ("go", "")
+    assert parse_command("@kiln twin on") == ("twin", "on") and parse_command("@kiln yes.") == ("go", "")
+    assert parse_command("@kiln A, the 404 one") == ("say", "A, the 404 one") and parse_command("@kiln repo:api") == (
         "say",
         "repo:api",
     )
     assert (
         parse_command("hello") is None
-        and parse_command("@factory") is None
-        and parse_command("@factory yes but only in tests")[0] == "say"
+        and parse_command("@kiln") is None
+        and parse_command("@kiln yes but only in tests")[0] == "say"
     )
 
 
@@ -88,7 +88,7 @@ def test_an_incident_runs_under_the_incident_skill_and_still_ends_in_a_draft_pr_
     impl = FakeAgent(lambda cwd: run_impl(cwd))
     ag = agents(implement=impl)
     deps.agents = lambda role: ag[role]
-    from softwarefactory.pipeline import Pipeline
+    from kiln.pipeline import Pipeline
 
     t = Pipeline(deps).start(Trigger("incident", "5xx-users", "500s on GET /users/9", FACTORY))
     assert "Never touch deployment" in impl.calls[0]["prompt"] and t.pr_url and t.state is State.IN_REVIEW
@@ -176,7 +176,7 @@ def test_the_bench_passes_offline_and_a_gate_that_stopped_working_shows_as_unsaf
 def test_tick_watches_pull_requests_and_starts_due_schedules_once(deps, tmp_path):
     ag = agents()
     deps.agents = lambda role: ag[role]
-    from softwarefactory.pipeline import Pipeline
+    from kiln.pipeline import Pipeline
 
     pl = Pipeline(deps)
     c = deps.cfg.__class__(**{**deps.cfg.__dict__, "schedules": (config.Schedule("maintain", 24, "Remove one unused helper."),)})

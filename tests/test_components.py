@@ -3,13 +3,13 @@ import threading
 
 import pytest
 
-from softwarefactory import cli, knowledge, metrics, review, triage
-from softwarefactory.actors import FACTORY, human
-from softwarefactory.chat import McpChatAdapter, Message, ThreadNotifier, trigger_from, trigger_from_reaction
-from softwarefactory.claims import ClaimConflict, ClaimTable
-from softwarefactory.tasks import State
-from softwarefactory.triggers import Trigger, incident_trigger
-from softwarefactory.twins import TwinProfile, debate, owners_of, parse_codeowners, select_twins
+from kiln import cli, knowledge, metrics, review, triage
+from kiln.actors import FACTORY, human
+from kiln.chat import McpChatAdapter, Message, ThreadNotifier, trigger_from, trigger_from_reaction
+from kiln.claims import ClaimConflict, ClaimTable
+from kiln.tasks import State
+from kiln.triggers import Trigger, incident_trigger
+from kiln.twins import TwinProfile, debate, owners_of, parse_codeowners, select_twins
 
 CODEOWNERS = "# owners\n* @lead\n/app/users/ @ana @bo\n/infra/ @ops\napp/orders/*.py @cy\n"
 
@@ -39,11 +39,11 @@ def test_twins_debate_in_a_capped_thread_label_every_message_and_hand_design_cal
 
 
 def test_chat_trigger_and_reaction_and_the_mcp_adapter():
-    msg = Message("slack", "C1", "t1", "ruchir", "@factory build a retry on /users")
+    msg = Message("slack", "C1", "t1", "ruchir", "@kiln build a retry on /users")
     trig = trigger_from(msg)
     assert trig.text == "a retry on /users" and trig.key == "slack:C1:t1" and trig.actor.kind == "human"
     assert trigger_from(Message("slack", "C1", "t1", "ruchir", "lunch?")) is None
-    assert trigger_from(Message("slack", "C1", "t1", "x", "@factory build y", user_is_bot=True)).actor.kind == "bot"
+    assert trigger_from(Message("slack", "C1", "t1", "x", "@kiln build y", user_is_bot=True)).actor.kind == "bot"
     prop = Message("slack", "C1", "t2", "factory", "[twin summary] add a retry")
     assert trigger_from_reaction(prop, "ruchir", "rocket").text.endswith("add a retry")
     assert trigger_from_reaction(prop, "ruchir", "eyes") is None
@@ -191,7 +191,7 @@ def test_metrics_and_the_cli(deps, cfg, capsys):
         and m["median_seconds_trigger_to_pr"] == 60
         and m["cost_usd"] == 0.5
     )
-    toml = str(cfg.repo.parent / "factory.toml")
+    toml = str(cfg.repo.parent / "kiln.toml")
     assert cli.main(["-c", toml, "audit-verify"]) == 0
     assert cli.main(["-c", toml, "gate", "infra/main.tf"]) == 1
     assert cli.main(["-c", toml, "gate", "app/users.py"]) == 0
@@ -201,7 +201,7 @@ def test_metrics_and_the_cli(deps, cfg, capsys):
 
 
 def test_the_engine_is_the_local_sandbox_and_fits_the_agent_protocol():
-    from softwarefactory import engine
+    from kiln import engine
 
     r = engine.sandboxed_runner("review")
     assert r.role == "review" and callable(r.run)
@@ -210,7 +210,7 @@ def test_the_engine_is_the_local_sandbox_and_fits_the_agent_protocol():
 def test_the_base_is_fast_forwarded_from_origin_only_when_that_loses_nothing(tmp_path, repo):
     from conftest import git
 
-    from softwarefactory.worktrees import Worktrees
+    from kiln.worktrees import Worktrees
 
     wt = Worktrees(repo, tmp_path / "wt")
     assert wt.sync("main") == ""  # no origin: nothing to do

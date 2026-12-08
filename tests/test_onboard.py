@@ -13,7 +13,7 @@ from dataclasses import replace
 
 import pytest
 
-from softwarefactory import config, gchat, inbound, onboard, platforms, signin
+from kiln import config, gchat, inbound, onboard, platforms, signin
 
 HUB = "https://hub.example.com"
 
@@ -57,15 +57,15 @@ def test_the_install_redirect_checks_the_state_and_stores_only_a_bot_token():
 
 def _cfg(tmp_path, body):
     (tmp_path / "r" / ".git").mkdir(parents=True)
-    (tmp_path / "factory.toml").write_text(f'repo = "r"\nchat_platform = "slack"\n[slack]\n{body}\n')
-    return config.load(tmp_path / "factory.toml")
+    (tmp_path / "kiln.toml").write_text(f'repo = "r"\nchat_platform = "slack"\n[slack]\n{body}\n')
+    return config.load(tmp_path / "kiln.toml")
 
 
 def test_a_slack_install_serves_its_redirect_on_the_hub_and_needs_no_bot_token_yet(tmp_path):
     env = {"FACTORY_SLACK_SIGNING_SECRET": "ss", "FACTORY_SLACK_CLIENT_ID": "c1", "FACTORY_SLACK_OAUTH_STATE": "s"}
     with pytest.raises(config.ConfigError, match="public_url"):
         platforms.build(_cfg(tmp_path, ""), env)
-    cfg = config.load(tmp_path / "factory.toml")
+    cfg = config.load(tmp_path / "kiln.toml")
     p = platforms.build(replace(cfg, chat={"public_url": HUB, "port": 0}), env)
     assert set(p.get) == {"/slack/oauth"} and p.adapter.token == ""
     server = inbound.serve(p, lambda m: None, port=0)
@@ -157,8 +157,8 @@ def test_the_chat_api_adapter_gets_a_token_once_and_posts_into_the_thread(pem, t
 
 def test_google_chat_with_a_service_account_needs_no_webhook(tmp_path):
     (tmp_path / "r" / ".git").mkdir(parents=True)
-    (tmp_path / "factory.toml").write_text('repo = "r"\n[gchat]\naudience = "1"\n[gchat.webhooks]\nS1 = "FACTORY_WEBHOOK_S1"\n')
-    cfg = config.load(tmp_path / "factory.toml")
+    (tmp_path / "kiln.toml").write_text('repo = "r"\n[gchat]\naudience = "1"\n[gchat.webhooks]\nS1 = "FACTORY_WEBHOOK_S1"\n')
+    cfg = config.load(tmp_path / "kiln.toml")
     p = platforms.build(cfg, {"FACTORY_GCHAT_SERVICE_ACCOUNT": json.dumps({"client_email": "e", "private_key": "k"})})
     assert isinstance(p.adapter, gchat.ChatApiAdapter)
     with pytest.raises(config.ConfigError, match="not a service account key"):

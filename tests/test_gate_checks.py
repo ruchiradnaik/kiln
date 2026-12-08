@@ -1,8 +1,8 @@
 import pytest
 
-from softwarefactory import checks, merge_brief
-from softwarefactory.config import Scope
-from softwarefactory.gate import Decision, Gate, combine
+from kiln import checks, merge_brief
+from kiln.config import Scope
+from kiln.gate import Decision, Gate, combine
 
 
 def diff(path, added=(), removed=(), new=False, deleted=False):

@@ -7,10 +7,10 @@ from types import SimpleNamespace
 import pytest
 from test_pipeline import agents
 
-from softwarefactory import config, logwatch, wiring
-from softwarefactory.actors import FACTORY
-from softwarefactory.config import LogSource
-from softwarefactory.pipeline import Pipeline
+from kiln import config, logwatch, wiring
+from kiln.actors import FACTORY
+from kiln.config import LogSource
+from kiln.pipeline import Pipeline
 
 NOW = [1000.0]
 

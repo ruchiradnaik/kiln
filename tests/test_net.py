@@ -4,7 +4,7 @@ import socket
 
 import pytest
 
-from softwarefactory import net
+from kiln import net
 
 V6 = [(socket.AF_INET6, socket.SOCK_STREAM, 6, "", (f"2001:db8::{i}", 443, 0, 0)) for i in range(8)]
 V4 = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (f"192.0.2.{i}", 443)) for i in range(8)]

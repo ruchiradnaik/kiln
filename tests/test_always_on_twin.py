@@ -7,12 +7,12 @@ from dataclasses import replace
 import pytest
 from test_service import Rig, msg, pipe
 
-from softwarefactory import intake, slack, wizard
-from softwarefactory.agents import FakeAgent
-from softwarefactory.chat import Message
-from softwarefactory.pipeline import Pipeline
-from softwarefactory.tasks import State
-from softwarefactory.triggers import Trigger
+from kiln import intake, slack, wizard
+from kiln.agents import FakeAgent
+from kiln.chat import Message
+from kiln.pipeline import Pipeline
+from kiln.tasks import State
+from kiln.triggers import Trigger
 
 
 @pytest.fixture
@@ -66,11 +66,11 @@ def test_chatter_and_paused_twins_start_nothing(on, deps):
     r = on("other", "feature")
     hear(r, "what time is the retro on friday, does anyone know", thread="a")
     assert r.tasks() == [] and r.adapter.posts == []
-    r.say("@factory twin pause")
+    r.say("@kiln twin pause")
     assert "Paused" in r.adapter.posts[-1] and r.twins.get("ruchir").paused
     hear(r, "add a CSV export to the users page please", thread="b")
     assert r.tasks() == [] and len(r.intake.calls) == 1  # paused: not even classified
-    r.say("@factory twin resume")
+    r.say("@kiln twin resume")
     assert not r.twins.get("ruchir").paused
 
 
@@ -182,8 +182,8 @@ def test_slack_passes_plain_channel_messages_once_and_reads_whole_threads():
 
 
 def test_consent_at_setup_also_makes_the_twin_discuss_a_build_request(on, deps):
-    """Live run: with `twins = [...]` and no `twin on`, `@factory build` skipped the twin and went straight to the pipeline."""
+    """Live run: with `twins = [...]` and no `twin on`, `@kiln build` skipped the twin and went straight to the pipeline."""
     r = on()
     r.twin.answers.append("Should a cart with no shipping add 0, or be refused?")
-    out = r.say("@factory build fix the 500 on GET /carts/{id}/total")
+    out = r.say("@kiln build fix the 500 on GET /carts/{id}/total")
     assert out.startswith("[twin of ruchir]") and r.tasks() == []

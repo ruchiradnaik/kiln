@@ -2,20 +2,20 @@
 
 import pytest
 
-from softwarefactory import config
-from softwarefactory.actors import FACTORY, Actor, HumanOnly, from_login, human, require_human
-from softwarefactory.agents import AgentError, assert_no_secrets
-from softwarefactory.audit import AuditLog
-from softwarefactory.config import ConfigError
-from softwarefactory.tasks import State, TransitionError
-from softwarefactory.triggers import Trigger, may_trigger, parse_chat_trigger
-from softwarefactory.twins import TwinForbidden, TwinProfile
+from kiln import config
+from kiln.actors import FACTORY, Actor, HumanOnly, from_login, human, require_human
+from kiln.agents import AgentError, assert_no_secrets
+from kiln.audit import AuditLog
+from kiln.config import ConfigError
+from kiln.tasks import State, TransitionError
+from kiln.triggers import Trigger, may_trigger, parse_chat_trigger
+from kiln.twins import TwinForbidden, TwinProfile
 
 
 def test_rule1_auto_merge_cannot_be_configured(tmp_path):
-    (tmp_path / "factory.toml").write_text('repo = "."\nauto_merge = true\n')
+    (tmp_path / "kiln.toml").write_text('repo = "."\nauto_merge = true\n')
     with pytest.raises(ConfigError, match="human merges"):
-        config.load(tmp_path / "factory.toml")
+        config.load(tmp_path / "kiln.toml")
 
 
 def test_rule1_only_a_human_can_be_recorded_as_the_merger(deps):
@@ -45,9 +45,9 @@ def test_states_cannot_be_skipped_and_final_states_are_final(deps):
 
 
 def test_rule7_the_rework_cap_has_a_hard_maximum(tmp_path):
-    (tmp_path / "factory.toml").write_text('repo = "."\nmax_rework_rounds = 99\n')
+    (tmp_path / "kiln.toml").write_text('repo = "."\nmax_rework_rounds = 99\n')
     with pytest.raises(ConfigError):
-        config.load(tmp_path / "factory.toml")
+        config.load(tmp_path / "kiln.toml")
 
 
 def test_rule5_credential_looking_variables_never_reach_the_sandbox():
@@ -76,9 +76,9 @@ def test_only_listed_humans_can_trigger_from_chat(cfg):
 
 
 def test_the_trigger_is_explicit():
-    assert parse_chat_trigger("@factory build a retry on the users endpoint") == "a retry on the users endpoint"
-    assert parse_chat_trigger("<@factory> build x") == "x"
-    for text in ("we should build x", "@factory what do you think?", "@factory build", "hey @factory build x"):
+    assert parse_chat_trigger("@kiln build a retry on the users endpoint") == "a retry on the users endpoint"
+    assert parse_chat_trigger("<@kiln> build x") == "x"
+    for text in ("we should build x", "@kiln what do you think?", "@kiln build", "hey @kiln build x"):
         assert parse_chat_trigger(text) is None
 
 

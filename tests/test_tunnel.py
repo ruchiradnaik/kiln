@@ -1,6 +1,6 @@
 import io
 
-from softwarefactory import tunnel
+from kiln import tunnel
 
 
 class Proc:

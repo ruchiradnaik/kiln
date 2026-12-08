@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from softwarefactory.sandbox import containers, egress_proxy, runner
-from softwarefactory.sandbox.runner import SandboxError, SandboxRunner
+from kiln.sandbox import containers, egress_proxy, runner
+from kiln.sandbox.runner import SandboxError, SandboxRunner
 
 KEY = {"CLAUDE_CODE_OAUTH_TOKEN": "sk-secret-value"}
 
@@ -299,8 +299,8 @@ def test_each_call_records_its_cost_for_the_audit_log(tmp_path, ws):
 
 def test_a_repo_with_requirements_gets_its_own_sandbox_image(tmp_path):
     """Live run: the implementer could not import fastapi; the repo's dependencies are baked into its own image."""
-    from softwarefactory import config, engine
-    from softwarefactory.sandbox import runner
+    from kiln import config, engine
+    from kiln.sandbox import runner
 
     repo = tmp_path / "demo-api"
     repo.mkdir()
@@ -315,11 +315,11 @@ def test_a_repo_with_requirements_gets_its_own_sandbox_image(tmp_path):
 
     assert runner.build_repo(repo, ("requirements-dev.txt",), engine=Eng()) == 0
     image, files, cf = built[0]
-    assert image == "factory-sandbox-demo-api:latest" and files == ["Containerfile", "requirements-dev.txt", "requirements.txt"]
+    assert image == "kiln-sandbox-demo-api:latest" and files == ["Containerfile", "requirements-dev.txt", "requirements.txt"]
     assert cf.startswith(f"FROM {runner.IMAGE}") and "-r /tmp/req/requirements-dev.txt" in cf
     (tmp_path / "f.toml").write_text(f'[repos.api]\npath = "{repo}"\nsandbox_requirements = ["requirements-dev.txt"]\n')
     c = config.load(tmp_path / "f.toml").for_repo("api")
-    assert engine.sandboxed_runner("implement", c).image == "factory-sandbox-demo-api:latest"
+    assert engine.sandboxed_runner("implement", c).image == "kiln-sandbox-demo-api:latest"
     assert engine.sandboxed_runner("implement").image == runner.IMAGE
     with pytest.raises(runner.SandboxError):
         runner.build_repo(repo, ("../secrets.txt",), engine=Eng())

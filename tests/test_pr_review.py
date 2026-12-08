@@ -6,11 +6,11 @@ import json
 from test_github import gh, pl
 from test_pipeline import APPROVE, FIXED, IMPL, agents, changes, run
 
-from softwarefactory import github
-from softwarefactory.agents import FakeAgent
-from softwarefactory.pipeline import Pipeline
-from softwarefactory.review import Review, ReviewFinding
-from softwarefactory.tasks import State, Task
+from kiln import github
+from kiln.agents import FakeAgent
+from kiln.pipeline import Pipeline
+from kiln.review import Review, ReviewFinding
+from kiln.tasks import State, Task
 
 
 def test_a_clean_first_review_opens_the_draft_and_never_marks_it_ready_alone(deps):
@@ -78,7 +78,7 @@ def test_the_github_publisher_pushes_reviews_reads_asks_and_marks_ready():
         return 0, "h9\n" if argv[1] == "rev-parse" else ""
 
     p = github.GhPublisher(fake, "main")
-    t = Task("t1", {}, "t", branch="factory/t1", worktree="/wt", pr_url="https://github.com/o/r/pull/7")
+    t = Task("t1", {}, "t", branch="kiln/t1", worktree="/wt", pr_url="https://github.com/o/r/pull/7")
     p.push(t, "Rework round 1")
     assert t.head == "h9" and any(c[:2] == ["git", "commit"] or "commit" in c for c in calls)
     p.post_review(t, Review("approve", ()), 2)
@@ -90,7 +90,7 @@ def test_the_github_publisher_pushes_reviews_reads_asks_and_marks_ready():
 
 
 def test_a_merge_is_told_in_the_thread(deps):
-    from softwarefactory.actors import human
+    from kiln.actors import human
 
     t = run(deps, agents())
     Pipeline(deps).on_ci(t.id, True)
