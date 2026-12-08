@@ -78,6 +78,7 @@ def test_a_task_goes_from_chat_to_a_draft_pr_and_only_a_human_merges_it(deps):
     assert git(deps.cfg.repo, "status", "--porcelain") == ""  # the main checkout was never touched
     Pipeline(deps).on_ci(t.id, True)
     assert deps.store.get(t.id).state is State.READY and "Ready for a person to merge" in deps.notify.posts[-1]
+    assert deps.publisher.events[-1] == "ready"  # out of draft: GitHub will not merge a draft
     pipe = Pipeline(deps)
     for bad in (FACTORY, from_login("github-actions[bot]")):
         with pytest.raises(HumanOnly):

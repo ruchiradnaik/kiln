@@ -455,6 +455,11 @@ class Pipeline:
         t = self.d.store.get(task_id)
         if passed and t.state is State.IN_REVIEW:
             self.d.store.transition(t, State.READY, FACTORY)
+            try:
+                self.d.publisher.mark_ready(t)  # out of draft, or GitHub refuses the person's merge
+                self.d.audit.append("pr.ready", t.id, FACTORY, url=t.pr_url)
+            except Exception as exc:  # noqa: BLE001 - the person can still click "Ready for review" themselves
+                self.d.audit.append("pr.ready_failed", t.id, FACTORY, error=f"{type(exc).__name__}: {str(exc)[:200]}")
             self.d.notify.post(t, f"CI and review passed. Ready for a person to merge: {t.pr_url}")
         elif not passed:
             self.d.notify.post(t, "CI failed; not ready.")
