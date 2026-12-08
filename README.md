@@ -71,8 +71,9 @@ under its name before v1.
 | `audit.py`, `metrics.py` | Hash-chained audit log; merged without human edits, rework rounds, time to PR, escalation rate, cost |
 | `sandbox/`, `engine.py` | The engine: Claude Code in a network-isolated Docker container (OrbStack), allowlisted egress proxy, no secrets |
 
-Experimental in v1, off by default: GitHub Actions runners as the worker transport for teams (`runners.py`, `worker.py`,
-`coordinator.py`), with a GitHub-hosted fallback for incidents while their owner's machine is offline. Shipped, not yet run live.
+**Preview (opt-in):** team runners on GitHub Actions (`runners.py`, `worker.py`, `coordinator.py`). Each person's work runs as a job on a
+just-in-time runner on their own machine; when that machine is offline, incident fixes can run on a GitHub-hosted runner with that
+person's own token.
 
 ## License
 

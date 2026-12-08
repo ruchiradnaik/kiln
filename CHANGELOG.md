@@ -15,4 +15,4 @@ The first release of **Kiln** (formerly the software factory).
   review pass, the base branch is synced from origin first, the Codex command line, failed reviews escalate instead of vanishing.
 - **Renamed** to Kiln: `kiln` command (`factory` kept as an alias), `kiln.toml`, `.kiln-state/`, `kiln/<task>` branches,
   `@kiln` in chat (`@factory` still works). See INSTALL.md, "Upgrading from the software factory".
-- Experimental, off by default: GitHub Actions runners as the worker transport for teams.
+- Preview (opt-in): team runners on GitHub Actions, with a GitHub-hosted fallback for incident fixes.
