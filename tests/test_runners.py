@@ -171,3 +171,9 @@ def test_work_inside_the_runner_runs_the_jobs_trigger_through_the_pipeline(co):
     got = []
     assert worker.work(local(co), j, lambda repo: type("P", (), {"start": lambda self, t: got.append(t) or object()})()) == 0
     assert got[0].key == "slack:C1:1.1" and got[0].repo == "api" and got[0].actor.id == "a@x.io"
+
+
+def test_a_hosted_run_installs_this_release_from_github_not_pypi():
+    from kiln import SOURCE, __version__
+
+    assert f'pip install "{SOURCE}"' in runners.workflow_yaml() and SOURCE.endswith(f"/kiln@v{__version__}")

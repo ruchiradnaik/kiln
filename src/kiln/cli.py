@@ -9,7 +9,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import config, metrics, signin
+from . import __version__, config, metrics, signin
 from .audit import AuditLog
 from .gate import Gate
 from .tasks import TaskStore
@@ -20,6 +20,7 @@ runners_workflow = ".github/workflows/kiln-worker.yml"
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="factory")
     p.add_argument("-c", "--config", default=config.default_config())
+    p.add_argument("--version", action="version", version=f"kiln {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("doctor", help="config valid, git present, OrbStack/Docker answers and the sandbox image exists")
     sub.add_parser("sandbox-build", help="build the sandbox image (Claude Code + the egress proxy)")

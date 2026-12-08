@@ -278,3 +278,20 @@ def test_a_log_file_named_in_the_window_is_watched(tmp_path):
     assert desktop.Bridge(api(tmp_path)).save(form)["ok"]
     (src,) = config.load(tmp_path / "kiln.toml").logs
     assert (src.path, src.repo, src.threshold) == (str(__import__("pathlib").Path("/var/log/api.jsonl").resolve()), "api", 3)
+
+
+def test_the_config_is_the_folders_own_or_else_the_one_in_home(tmp_path):
+    home, here = tmp_path / "home", tmp_path / "proj"
+    here.mkdir()
+    assert config.default_config({}, here, home) == str(home / ".kiln" / "kiln.toml")  # the installer and the app start here
+    (here / "factory.toml").write_text("")
+    assert config.default_config({}, here, home) == str(here / "factory.toml")  # from before the rename
+    (here / "kiln.toml").write_text("")
+    assert config.default_config({}, here, home) == str(here / "kiln.toml")
+    assert config.default_config({"FACTORY_CONFIG": "/x.toml"}, here, home) == "/x.toml"
+
+
+def test_the_first_save_makes_the_home_config_folder(tmp_path):
+    (tmp_path / "repo" / ".git").mkdir(parents=True)
+    a = desktop.Api(tmp_path / "home" / ".kiln" / "kiln.toml", env={"CODEX_HOME": str(tmp_path / "x")}, which=lambda n: None)
+    assert a.save({"answers": ANS(tmp_path)})["ok"] and (tmp_path / "home" / ".kiln" / "kiln.toml").exists()

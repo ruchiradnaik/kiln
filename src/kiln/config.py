@@ -20,12 +20,17 @@ def state_dir_name(base: Path) -> str:
     return ".factory-state" if (base / ".factory-state").exists() and not (base / ".kiln-state").exists() else ".kiln-state"
 
 
-def default_config(env=None) -> str:
-    """`kiln.toml` in this folder, or a `factory.toml` from before the rename; FACTORY_CONFIG names another file."""
+def default_config(env=None, cwd: Path | None = None, home: Path | None = None) -> str:
+    """FACTORY_CONFIG if set; else `kiln.toml` in this folder, or a `factory.toml` from before the rename; else `~/.kiln/kiln.toml`,
+    the one the installer and the Kiln app use (they start in no project folder)."""
     env = os.environ if env is None else env
+    cwd, home = cwd or Path.cwd(), home or Path.home()
     if env.get("FACTORY_CONFIG"):
         return env["FACTORY_CONFIG"]
-    return "factory.toml" if Path("factory.toml").exists() and not Path("kiln.toml").exists() else "kiln.toml"
+    for name in ("kiln.toml", "factory.toml"):
+        if (cwd / name).exists():
+            return str(cwd / name)
+    return str(home / ".kiln" / "kiln.toml")
 
 
 @dataclass(frozen=True)

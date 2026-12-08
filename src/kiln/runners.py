@@ -24,6 +24,8 @@ import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
+from . import SOURCE
+
 WORKFLOW = ".github/workflows/kiln-worker.yml"
 Run = Callable[[list[str]], tuple[int, str]]
 
@@ -79,7 +81,7 @@ jobs:
         with:
           python-version: "3.13"
       - if: env.HOSTED == 'true'
-        run: pip install kiln && kiln sandbox-build
+        run: pip install "SOURCE" && kiln sandbox-build
       - name: Run Kiln job
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ env.HOSTED == 'true' && secrets[format('FACTORY_CLAUDE_TOKEN_{0}', inputs.owner)] || '' }}
@@ -87,7 +89,7 @@ jobs:
           FACTORY_COORDINATOR_URL: ${{ vars.FACTORY_COORDINATOR_URL }}
           FACTORY_CONFIG: ${{ env.HOSTED == 'true' && '.kiln/kiln.toml' || '' }}
         run: kiln work --job "${{ inputs.job }}"
-"""
+""".replace("SOURCE", SOURCE)
 
 
 class Hub:

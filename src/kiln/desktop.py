@@ -242,6 +242,7 @@ class Api:
             except ValueError:
                 return no("The service account key is not the JSON file Google gave you.", 3, "service_account")
         tmp = self.cfg_path.with_suffix(".toml.new")
+        tmp.parent.mkdir(parents=True, exist_ok=True)
         tmp.write_text(text)
         try:
             config.load(tmp)
