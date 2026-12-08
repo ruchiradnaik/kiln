@@ -297,7 +297,7 @@ def test_a_repo_removed_from_the_config_moves_the_conversation_to_a_current_repo
     pipe(deps, chat=chat)
     r.say("@kiln explain the carts")
     (old,) = r.tasks()
-    (tmp_path / "only.toml").write_text(f'triggerers = ["ruchir"]\n[repos.jarvis]\npath = "{repo}"\n')
+    (tmp_path / "only.toml").write_text(f'triggerers = ["ruchir"]\n[repos.jarvis]\npath = "{repo.as_posix()}"\n')
     r.service.cfg = config.load(tmp_path / "only.toml")
     assert old.repo not in r.service.cfg.registry()
     r.say("@kiln how many phases are left?")  # used to crash with KeyError on the removed repo
