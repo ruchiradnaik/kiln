@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "kiln"
-version = "1.0.0"
+version = "1.0.1"
 description = "Kiln: a chat-native software factory: digital twins discuss, one agent builds in a worktree, code-run checks and a blind reviewer gate every PR, a human merges."
 requires-python = ">=3.13"
 license = "Apache-2.0"
@@ -13,6 +13,9 @@ dependencies = ["pywebview>=6"]  # the setup window only; Kiln itself is stdlib 
 [project.scripts]
 kiln = "kiln.cli:main"
 factory = "kiln.cli:main"  # the name before v1; kept so existing installs and scripts keep working
+
+[project.gui-scripts]
+kiln-app = "kiln.cli:app"  # the setup window without a console window (the Windows Start menu entry)
 
 [tool.setuptools.packages.find]
 where = ["src"]

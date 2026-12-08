@@ -323,3 +323,10 @@ def test_a_repo_with_requirements_gets_its_own_sandbox_image(tmp_path):
     assert engine.sandboxed_runner("implement").image == runner.IMAGE
     with pytest.raises(runner.SandboxError):
         runner.build_repo(repo, ("../secrets.txt",), engine=Eng())
+
+
+def test_windows_is_told_to_use_docker_desktop():
+    from kiln.sandbox import containers
+
+    assert "Docker Desktop" in containers.install_hint("docker", "windows")
+    assert "Docker Desktop" in containers.start_hint("docker", "windows")

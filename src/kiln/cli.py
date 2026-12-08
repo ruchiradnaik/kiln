@@ -18,7 +18,7 @@ runners_workflow = ".github/workflows/kiln-worker.yml"
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(prog="factory")
+    p = argparse.ArgumentParser(prog="kiln")
     p.add_argument("-c", "--config", default=config.default_config())
     p.add_argument("--version", action="version", version=f"kiln {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -197,3 +197,9 @@ def main(argv: list[str] | None = None) -> int:
         print(("[ok] " if claude else "[fail] ") + f"builder (claude): {claude or 'no credential found'}")
         return 0 if ok and e_ok and who and claude else 1
     return 0
+
+
+def app() -> int:
+    """`kiln-app`: the setup window with no terminal behind it. On Windows uv builds it as a windowed program, which the Start menu
+    shortcut opens; elsewhere it is `kiln setup`."""
+    return main(["setup"])

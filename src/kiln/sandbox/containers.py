@@ -327,6 +327,9 @@ def validate(value: str, source: str) -> str:
     return v
 
 
+DOCKER_DESKTOP_WINDOWS_URL = "https://docs.docker.com/desktop/setup/install/windows-install/"
+
+
 def requested_engine(env=None, config_dir: str | Path | None = None) -> str:
     """What the process was asked to use: env FACTORY_CONTAINER_ENGINE, else auto."""
     env = os.environ if env is None else env
@@ -336,7 +339,7 @@ def requested_engine(env=None, config_dir: str | Path | None = None) -> str:
 
 
 def os_name() -> str:
-    return {"darwin": "macos"}.get(sys.platform, "linux")
+    return {"darwin": "macos", "win32": "windows"}.get(sys.platform, "linux")
 
 
 def start_hint(name: str, os_label: str) -> str:
@@ -345,6 +348,8 @@ def start_hint(name: str, os_label: str) -> str:
         return "orb start (or open the OrbStack app and wait until it is running)"
     if os_label == "wsl":
         return "`sudo systemctl start docker` if Docker runs inside WSL, or start your Windows Docker integration"
+    if os_label == "windows":
+        return "open Docker Desktop and wait until it says Engine running"
     return "sudo systemctl start docker"
 
 
@@ -353,6 +358,8 @@ def install_hint(name: str, os_label: str) -> str:
         return f"install OrbStack: brew install orbstack (or {ORBSTACK_URL})"
     if os_label == "wsl":
         return WSL_DOCKER_HINT
+    if os_label == "windows":
+        return f"install Docker Desktop (WSL 2 backend): {DOCKER_DESKTOP_WINDOWS_URL}"
     return f"install Docker Engine: {DOCKER_ENGINE_URL}"
 
 

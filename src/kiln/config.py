@@ -117,6 +117,8 @@ class Config:
 
 def load(path: str | Path) -> Config:
     p = Path(path)
+    if not p.exists():
+        raise ConfigError(f"no settings at {p} yet: run `kiln setup` to make them (or pass -c <file>)")
     try:
         raw = tomllib.loads(p.read_text())
     except (OSError, tomllib.TOMLDecodeError) as exc:

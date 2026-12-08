@@ -38,7 +38,7 @@ ANS = lambda tmp, **k: {  # noqa: E731
 def test_claude_sign_in_captures_the_token_and_never_shows_it(tmp_path):
     a = api(tmp_path)
     assert a.login({"who": "claude"})["ok"]
-    assert a.jobs["claude"].argv == ["claude", "setup-token"]
+    assert a.jobs["claude"].argv == ["/bin/claude", "setup-token"]  # the full path: on Windows npm installs claude as claude.cmd
     assert signin._read(a.state_dir) == {"CLAUDE_CODE_OAUTH_TOKEN": "sk-ant-oat01-abcDEF_123-xyz"}
     assert "sk-ant" not in json.dumps(a.status())
     assert a.login({"who": "claude"}) == {"ok": False, "error": "claude is already running"}
@@ -295,3 +295,11 @@ def test_the_first_save_makes_the_home_config_folder(tmp_path):
     (tmp_path / "repo" / ".git").mkdir(parents=True)
     a = desktop.Api(tmp_path / "home" / ".kiln" / "kiln.toml", env={"CODEX_HOME": str(tmp_path / "x")}, which=lambda n: None)
     assert a.save({"answers": ANS(tmp_path)})["ok"] and (tmp_path / "home" / ".kiln" / "kiln.toml").exists()
+
+
+def test_a_command_before_the_first_setup_says_to_run_setup(tmp_path, capsys):
+    from kiln import cli
+
+    assert cli.main(["-c", str(tmp_path / "kiln.toml"), "doctor"]) == 2
+    err = capsys.readouterr().err
+    assert "run `kiln setup`" in err and "Errno" not in err

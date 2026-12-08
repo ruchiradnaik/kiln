@@ -7,16 +7,12 @@ Not run against the real `claude setup-token` / `codex login` yet: how they prin
 
 from __future__ import annotations
 
-import fcntl
 import json
 import os
-import pty
 import re
 import shutil
-import struct
 import subprocess
 import sys
-import termios
 import threading
 import tomllib
 from pathlib import Path
@@ -36,21 +32,26 @@ class Job:
         self.running = True
         self.code: int | None = None
         self._on_line = on_line
-        if use_pty:
+        if use_pty and os.name != "nt":
+            import fcntl
+            import pty
+            import struct
+            import termios
+
             self._master, slave = pty.openpty()
             # a wide terminal, so a sign-in token is printed on one line (an 80-column wrap cut the saved token short)
             fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 50, 1000, 0, 0))
             self.proc = subprocess.Popen(argv, stdin=slave, stdout=slave, stderr=slave, env=env, cwd=cwd, close_fds=True)  # noqa: S603
             os.close(slave)
             self._read = lambda: os.read(self._master, 4096).decode(errors="replace")
-        else:
+        else:  # pipes; on Windows (no pty) a sign-in command is told the terminal is wide, for the same reason
             self._master = None
             self.proc = subprocess.Popen(
                 argv,
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
-                env=env,
+                env={**env, "COLUMNS": "1000"} if use_pty else env,
                 cwd=cwd,
                 text=True,
                 bufsize=1,
@@ -150,11 +151,11 @@ class Api:
                     return "Signed in. Token saved on this machine."
                 return None
 
-            return self._start("claude", ["claude", "setup-token"], use_pty=True, on_line=grab)
+            return self._start("claude", [self.which("claude") or "claude", "setup-token"], use_pty=True, on_line=grab)
         if who == "codex":
             if not self.which("codex"):
                 return {"ok": False, "error": "Codex is not installed: npm install -g @openai/codex"}
-            return self._start("codex", ["codex", "login"], use_pty=True)
+            return self._start("codex", [self.which("codex") or "codex", "login"], use_pty=True)
         return {"ok": False, "error": "unknown sign-in"}
 
     def paste_token(self, body: dict) -> dict:

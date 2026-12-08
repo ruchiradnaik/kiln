@@ -8,13 +8,13 @@
 # Nothing here needs sudo. Read it before you run it: it is short on purpose.
 #
 # Settings (environment variables):
-#   KILN_REF=v1.0.0        the release to install (a tag, a branch or a commit)
+#   KILN_REF=v1.0.1        the release to install (a tag, a branch or a commit)
 #   KILN_SOURCE=...        a full uv source instead, e.g. git+file:///path/to/kiln@branch (for testing)
 #   KILN_NO_APP=1          skip the desktop app
 #   KILN_NO_SETUP=1        do not open the setup wizard at the end
 set -eu
 
-KILN_REF="${KILN_REF:-v1.0.0}"
+KILN_REF="${KILN_REF:-v1.0.1}"
 KILN_SOURCE="${KILN_SOURCE:-git+https://github.com/ruchiradnaik/kiln@${KILN_REF}}"
 SITE="https://ruchiradnaik.github.io/kiln"
 
@@ -28,7 +28,7 @@ die() {
 os=$(uname -s)
 case "$os" in
 Darwin | Linux) ;;
-*) die "Kiln v1 runs on macOS and Linux. On Windows, WSL 2 may work but is not tested yet." ;;
+*) die "this installer is for macOS and Linux. On Windows, run in PowerShell: irm https://ruchiradnaik.github.io/kiln/install.ps1 | iex" ;;
 esac
 
 command -v git >/dev/null 2>&1 || die "git is missing. macOS: run 'xcode-select --install'. Linux: install git with your package manager."
@@ -78,10 +78,11 @@ if [ "${KILN_NO_APP:-}" != 1 ]; then
  <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 EOF
-		# An app opened from Finder gets a bare PATH; a login shell gives it the user's own (git, gh, docker, claude, codex).
+		# An app opened from Finder gets a bare PATH. An interactive login shell reads both the profile and the rc file (nvm, where
+		# npm puts claude and codex, and OrbStack usually add themselves to the rc file), so the wizard finds what a terminal finds.
 		cat >"$APP/Contents/MacOS/Kiln" <<EOF
 #!/bin/sh
-exec "\${SHELL:-/bin/zsh}" -lc 'exec "$KILN" setup'
+exec "\${SHELL:-/bin/zsh}" -ilc 'exec "$KILN" setup' </dev/null
 EOF
 		chmod +x "$APP/Contents/MacOS/Kiln"
 		curl -fsSL "$SITE/assets/kiln.icns" -o "$APP/Contents/Resources/kiln.icns" 2>/dev/null || note "(no app icon: could not fetch it; the app still works)"
@@ -92,12 +93,18 @@ EOF
 		DIR="${XDG_DATA_HOME:-$HOME/.local/share}"
 		mkdir -p "$DIR/applications" "$DIR/icons/hicolor/512x512/apps"
 		curl -fsSL "$SITE/assets/kiln-512.png" -o "$DIR/icons/hicolor/512x512/apps/kiln.png" 2>/dev/null || true
+		mkdir -p "$DIR/kiln"
+		cat >"$DIR/kiln/launch" <<EOF
+#!/bin/sh
+exec "\${SHELL:-/bin/sh}" -ilc 'exec "$KILN" setup' </dev/null
+EOF
+		chmod +x "$DIR/kiln/launch"
 		cat >"$DIR/applications/kiln.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=Kiln
 Comment=Set up and run Kiln, the software factory in your team's chat
-Exec=$KILN setup
+Exec=$DIR/kiln/launch
 Icon=kiln
 Terminal=false
 Categories=Development;
