@@ -151,11 +151,20 @@ pre.log{margin-top:16px;background:var(--deep);border:1px solid var(--line);bord
   font:12px/1.6 var(--mono);color:var(--mint-soft);white-space:pre-wrap;user-select:text}
 pre.log:empty{display:none}
 
-.toast{margin-top:18px;display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:6px;font-size:14px}
+.toast{position:fixed;left:50%;bottom:86px;transform:translateX(-50%);z-index:6;width:min(620px,calc(100vw - 48px));display:flex;gap:10px;align-items:flex-start;
+  padding:12px 14px;border-radius:8px;font-size:14px;box-shadow:0 12px 40px rgba(0,0,0,.45);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
 .toast:empty{display:none}
-.toast.ok{background:rgba(94,255,136,.1);color:var(--mint)}
-.toast.bad{background:var(--red-bg);color:#ffb3bb;border:1px solid rgba(255,59,78,.4)}
+.toast.ok{background:rgba(11,38,30,.94);color:var(--mint);border:1px solid var(--line-hi)}
+.toast.bad{background:rgba(58,16,22,.96);color:#ffb3bb;border:1px solid rgba(255,59,78,.5)}
 .toast svg{margin-top:3px}
+input.err,textarea.err{border-color:var(--red);box-shadow:0 0 0 3px rgba(255,59,78,.18)}
+.strip button.err{color:#ffb3bb}.strip button.err .tick{background:var(--red);opacity:1}
+.missing{margin:0 0 20px;padding:12px 14px;border:1px solid rgba(255,59,78,.4);border-radius:8px;background:rgba(58,16,22,.45)}
+.missing:empty{display:none}
+.missing b{display:block;font:11px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:#ffb3bb;margin-bottom:10px}
+.missing button{all:unset;display:block;cursor:pointer;color:var(--ink);font-size:14px;padding:3px 0}
+.missing button:hover{color:var(--mint)}.missing button:focus-visible{outline:1.5px solid var(--mint);outline-offset:2px}
+.missing button span{font:12px var(--mono);color:var(--mut);margin-left:8px}
 
 /* the floating bar, after the site's bottom nav */
 .bar{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:5;display:flex;align-items:center;gap:22px;padding:7px 7px 7px 14px;
@@ -264,6 +273,7 @@ pre.log:empty{display:none}
 
   <!-- 5 save and start -->
   <section class="step" data-step="4">
+   <div class="missing" id="missing" role="alert"></div>
    <dl class="summary" id="summary"></dl>
    <div class="row">
     <button class="go" id="b-save" onclick="save()"><span class="sq"><svg class="i"><use href="#i-ok"/></svg></span><span class="tx">Save settings</span></button>
@@ -298,7 +308,8 @@ const STEPS=[
  {file:'factory.start',title:'Save and start',lede:'Saving writes factory.toml and the secrets file. Start runs the factory until you stop it or close this window.',help:[]},
 ];
 let cur=0,plat='gchat',PLAT={},last=null,nrepo=0;
-const api=new Proxy({},{get:(_,k)=>(...a)=>window.pywebview.api[k](...a)});
+const api=new Proxy({},{get:(_,k)=>async(...a)=>{try{return await window.pywebview.api[k](...a)}
+ catch(e){return {ok:false,error:'The setup window could not reach '+k+': '+(e&&e.message||e)}}}});  // never a silent failure
 
 function tabs(){
  if(!$('tabs').children.length){  // built once, then only classes change, so keyboard focus survives the polling
@@ -320,12 +331,14 @@ function go(i){if(i<0||i>=STEPS.length)return;cur=i;const s=STEPS[i];
 function toast(ok,t){$('toast').className='toast '+(ok?'ok':'bad');$('toast').innerHTML=t?ic(ok?'ok':'x')+`<span>${esc(t)}</span>`:''}
 function chip(el,state,text){el.className='chip '+state;el.textContent=text}
 
-function addRepo(v={}){const i=nrepo++;const d=document.createElement('div');d.className='repo';d.id='r'+i;
+function addRepo(v={}){const i=nrepo++;const d=document.createElement('div');d.className='repo';d.id='r'+i;const val=k=>esc(v[k]||'');
  d.innerHTML=`<button class="iconbtn x" onclick="this.parentNode.remove();tabs()" aria-label="Remove this repository">${ic('x')}</button>
- <label class="label" for="rp${i}">Folder</label><div class="field-row"><input id="rp${i}" class="rp" spellcheck="false" placeholder="/Users/you/code/api"><button class="btn" onclick="pick(${i})">${ic('folder')}Browse</button></div>
- <div class="grid"><div><label class="label" for="rn${i}">Name</label><input id="rn${i}" class="rn" spellcheck="false" placeholder="api"></div>
- <div><label class="label" for="rt${i}">Test command <span style="text-transform:none;letter-spacing:0">(optional)</span></label><input id="rt${i}" class="rt" spellcheck="false" placeholder="pytest -q"></div></div>
- <label class="label" for="rd${i}">What it is, in one line</label><input id="rd${i}" class="rd" placeholder="The users and billing API">`;
+ <label class="label" for="rp${i}">Folder</label><div class="field-row"><input id="rp${i}" class="rp" spellcheck="false" placeholder="/Users/you/code/api" value="${val('path')}"><button class="btn" onclick="pick(${i})">${ic('folder')}Browse</button></div>
+ <div class="grid"><div><label class="label" for="rn${i}">Name</label><input id="rn${i}" class="rn" spellcheck="false" placeholder="api" value="${val('name')}"></div>
+ <div><label class="label" for="rt${i}">Test command <span style="text-transform:none;letter-spacing:0">(optional)</span></label><input id="rt${i}" class="rt" spellcheck="false" placeholder="pytest -q" value="${val('test_command')}"></div></div>
+ <label class="label" for="rd${i}">What it is, in one line</label><input id="rd${i}" class="rd" placeholder="The users and billing API" value="${val('description')}">
+ <label class="label" for="rl${i}">Log file to watch <span style="text-transform:none;letter-spacing:0">(optional: self-healing)</span></label><input id="rl${i}" class="rl" spellcheck="false" placeholder="/var/log/api/otel-logs.jsonl" value="${val('log')}">
+ <p class="hint">OpenTelemetry, JSON or plain-text logs. Three failures of one kind in five minutes open an incident: a test, a fix and a draft PR.</p>`;
  $('repos').appendChild(d)}
 async function pick(i){const p=await api.pick_folder();if(p){$('rp'+i).value=p;if(!$('rn'+i).value)$('rn'+i).value=p.split('/').filter(Boolean).pop();tabs()}}
 
@@ -347,17 +360,34 @@ function peek(id,b){const e=$(id);e.type=e.type=='password'?'text':'password';b.
 
 function body(){const fields={};for(const f of PLAT[plat].fields)fields[f.key]=$('f-'+f.key).value;
  return {people:$('people').value,repos:[...document.querySelectorAll('.repo')].map(r=>({path:r.querySelector('.rp').value,name:r.querySelector('.rn').value,
-  description:r.querySelector('.rd').value,test_command:r.querySelector('.rt').value})),platform:plat,fields,port:$('f-port').value,
+  description:r.querySelector('.rd').value,test_command:r.querySelector('.rt').value,log:r.querySelector('.rl').value})),platform:plat,fields,port:$('f-port').value,
   codex:$('codex-rev').checked,retro:$('retro').checked,twin:$('twin').value}}
-function summary(){const b=body(),repos=b.repos.filter(r=>r.path.trim()),people=b.people.split(/[,\n]/).map(s=>s.trim()).filter(Boolean);
+function missing(){const b=body(),out=[];
+ if(!b.people.trim())out.push(['People who may start work',2,'people']);
+ if(!b.repos.some(r=>r.path.trim()))out.push(['A repository',2,'repos']);
+ if(!(b.fields.public_url||'').trim().startsWith('https://'))out.push(["The hub's public URL (https://...)",3,'public_url']);
+ if(plat=='gchat'&&(b.fields.webhook||'').trim()&&!(b.fields.space||'').trim())out.push(['The space id the webhook belongs to',3,'space']);
+ return out}
+function fix(step,field){if(cur!=step)go(step);setTimeout(()=>{const e=fieldEl(field);if(e){e.classList.add('err');e.scrollIntoView({block:'center',behavior:'smooth'});e.focus()}},60)}
+function fieldEl(f){if(!f)return null;if(f=='people')return $('people');if(f=='repos')return document.querySelector('.rp')||document.querySelector('#repos~.row .btn');
+ if(f.startsWith('repo:'))return (document.querySelectorAll('.repo')[+f.split(':')[1]]||{}).querySelector?.('.rp');return $('f-'+f)}
+function summary(){const m=missing();
+ $('missing').innerHTML=m.length?'<b>Still missing</b>'+m.map(([t,st,f])=>`<button onclick="fix(${st},'${f}')">${esc(t)}<span>step ${String(st+1).padStart(2,'0')}</span></button>`).join(''):'';
+ $('b-save').disabled=m.length>0;const b=body(),repos=b.repos.filter(r=>r.path.trim()),people=b.people.split(/[,\n]/).map(s=>s.trim()).filter(Boolean);
  const rows=[['Config',last?last.config:''],['People',people.length?people.join(', '):'none yet'],['Repos',repos.length?repos.map(r=>r.name||r.path.split('/').pop()).join(', '):'none yet'],
-  ['Chat',PLAT[plat].name+' on port '+b.port],['Reviewer',b.codex?'Codex':'Claude'],['Secrets',Object.keys(b.fields).filter(k=>PLAT[plat].fields.find(f=>f.key==k).secret&&b.fields[k].trim()).length+' to save, masked']];
+  ['Chat',PLAT[plat].name+' on port '+b.port],['Reviewer',b.codex?'Codex':'Claude'],['Secrets',Object.keys(b.fields).filter(k=>PLAT[plat].fields.find(f=>f.key==k).secret&&b.fields[k].trim()).length+' to save, masked'],
+  ['Logs',repos.filter(r=>r.log.trim()).map(r=>r.log.trim().split('/').pop()).join(', ')||'none watched'],
+  ...(last&&last.config_exists?[['Note','Saving replaces the existing file; the old one is kept next to it as .bak']]:[])];
  $('summary').innerHTML=rows.map(([k,v])=>`<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}
 
 async function run(fn,arg){const r=await (arg===undefined?api[fn]():api[fn](arg));toast(r.ok,r.ok?'':r.error);refresh()}
 async function sendCode(){const r=await api.send_code($('code').value);$('code').value='';toast(r.ok,r.ok?'Code sent.':r.error)}
 async function pasteToken(){const r=await api.paste_token($('tok').value);$('tok').value='';toast(r.ok,r.ok?'Token saved on this machine.':r.error);recheck()}
-async function save(){const r=await api.save(body());toast(r.ok,r.ok?`Saved ${r.path}. Start the factory when ready.`:r.error);refresh()}
+async function save(){$('b-save').disabled=true;const r=await api.save(body());
+ if(r.ok){toast(true,`Saved ${r.path}. Start the factory when ready.`);if(last)last.config_exists=true;$('b-start').focus()}
+ else{const st=typeof r.step=='number'?r.step:cur;if(st!=cur)go(st);toast(false,r.error||'Saving failed with no message.');
+  const t=$('tabs').children[st];if(t)t.classList.add('err');if(r.field)fix(st,r.field)}
+ summary();refresh()}
 function drawer(){const o=$('drawer').classList.toggle('open');$('console-btn').setAttribute('aria-pressed',o)}
 
 let checking=false;
@@ -381,9 +411,14 @@ function paint(s,full){
  $('console').innerHTML=Object.entries(J).map(([k,j])=>`<h4>${esc(k)} · ${j.running?'running':'exit '+j.code}</h4>${esc(j.lines.join('\n'))}`).join('')||'<span style="color:var(--dim)">Nothing has run yet.</span>';
  tabs()}
 
-window.addEventListener('pywebviewready',async()=>{PLAT=await api.platforms();addRepo();seg();go(0);await recheck();
+window.addEventListener('pywebviewready',async()=>{PLAT=await api.platforms();const c=await api.current();
+ if(c&&c.platform&&PLAT[c.platform])plat=c.platform;(c&&c.repos&&c.repos.length?c.repos:[{}]).forEach(addRepo);seg();
+ if(c&&c.people!==undefined){$('people').value=c.people||'';$('twin').value=c.twin||'';$('codex-rev').checked=c.reviewer=='codex';$('retro').checked=!!c.retro;
+  for(const[k,v]of Object.entries(c.fields||{}))if($('f-'+k))$('f-'+k).value=v;if($('f-port'))$('f-port').value=c.port||'8080'}
+ go(0);await recheck();
  let ended=new Set();setInterval(async()=>{await refresh();const now=new Set(Object.entries(last&&last.jobs||{}).filter(([,j])=>!j.running).map(([k])=>k));
   if([...now].some(k=>!ended.has(k)))recheck();ended=now},1200)});
-document.addEventListener('input',()=>{tabs();if(cur==4)summary()});
+document.addEventListener('input',e=>{e.target.classList&&e.target.classList.remove('err');
+ [...$('tabs').children].forEach(b=>b.classList.remove('err'));tabs();if(cur==4)summary()});
 document.addEventListener('keydown',e=>{if(e.key=='Enter'&&(e.metaKey||e.ctrlKey))go(cur+1)});
 </script></body></html>

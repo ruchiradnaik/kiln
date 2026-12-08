@@ -18,6 +18,7 @@ import subprocess
 import sys
 import termios
 import threading
+import tomllib
 from pathlib import Path
 
 from . import config, onboard, signin, slack, wizard
@@ -174,53 +175,87 @@ class Api:
         code = "from softwarefactory.sandbox import runner; raise SystemExit(runner.build())"
         return self._start("sandbox", [sys.executable, "-c", code])
 
+    def _old(self) -> dict:
+        """The existing config, parsed; empty when there is none or it does not parse (then Save starts afresh, the backup keeps it)."""
+        try:
+            return tomllib.loads(self.cfg_path.read_text())
+        except (OSError, tomllib.TOMLDecodeError):
+            return {}
+
+    def current(self, _=None) -> dict:
+        return wizard.current(self._old())
+
     def save(self, body: dict) -> dict:
-        """Validate, write factory.toml and the secrets. Nothing is written if anything is wrong."""
+        """Validate, write factory.toml and the secrets. Nothing is written if anything is wrong, and every refusal names the step and
+        the field to fix. What the window does not show is kept from the existing file, and that file is kept as factory.toml.bak."""
+
+        def no(error: str, step: int, field: str) -> dict:
+            return {"ok": False, "error": error, "step": step, "field": field}
+
         a = body.get("answers", {})
         people = [x.strip() for x in str(a.get("triggerers", "")).replace("\n", ",").split(",") if x.strip()]
+        if not people:
+            return no("Add at least one person who may start work.", 2, "people")
         repos = []
-        for r in a.get("repos", []):
+        for i, r in enumerate(a.get("repos", [])):
             path = Path(str(r.get("path", "")).strip()).expanduser().resolve()
             if not (path / ".git").exists():
-                return {"ok": False, "error": f"{path} is not a git repository"}
+                return no(f"{path} is not a git repository.", 2, f"repo:{i}")
             name = re.sub(r"[^\w-]", "-", str(r.get("name") or path.name))
-            repos.append(
-                {
-                    "path": str(path),
-                    "name": name,
-                    "description": str(r.get("description", "")),
-                    "test_command": str(r.get("test_command", "")),
-                }
-            )
-        if not (people and repos):
-            return {"ok": False, "error": "need at least one person and one repository"}
+            repos.append({"path": str(path), "name": name, "description": str(r.get("description", "")),
+                          "test_command": str(r.get("test_command", "")), "log": str(r.get("log", "")).strip()})  # fmt: skip
+        if not repos:
+            return no("Add at least one repository.", 2, "repos")
         plat = a.get("platform", "gchat")
         chat = a.get("chat", {})
-        text = wizard.render(
-            {**a, "triggerers": people, "repos": repos, "platform": plat, "chat": chat, "reviewer": a.get("reviewer", "claude")}
-        )
         secs = {k: str(v).strip() for k, v in (body.get("secrets") or {}).items() if str(v).strip()}
-        if plat == "gchat" and chat.get("space") and secs.get("webhook"):
-            secs[wizard.webhook_env(chat["space"])] = secs.pop("webhook")
+        if plat in PLATFORMS and not str(chat.get("public_url", "")).strip().startswith("https://"):
+            return no("Add the hub's public URL (https://...): the chat platform sends messages there.", 3, "public_url")
+        if plat == "gchat":
+            space, hook = str(chat.get("space", "")).strip(), secs.pop("webhook", "")
+            if hook and not space:
+                return no(
+                    "A webhook belongs to one space: add that space id (the part after spaces/ in the webhook URL).", 3, "space"
+                )
+            if hook:
+                secs[wizard.webhook_env(space)] = hook
+            has_way = (
+                hook
+                or secs.get("FACTORY_GCHAT_SERVICE_ACCOUNT")
+                or self.env.get("FACTORY_GCHAT_SERVICE_ACCOUNT")
+                or (space and self.env.get(wizard.webhook_env(space)))
+            )
+            if not has_way:
+                return no(
+                    "Google Chat needs a way to post: a space webhook URL (with its space id), or a service account key.",
+                    3,
+                    "webhook",
+                )
         secs.pop("webhook", None)
+        text = wizard.render(
+            {**a, "triggerers": people, "repos": repos, "platform": plat, "chat": chat, "reviewer": a.get("reviewer", "claude")},
+            self._old(),
+        )
         if sa := secs.get("FACTORY_GCHAT_SERVICE_ACCOUNT"):
             try:
                 secs["FACTORY_GCHAT_SERVICE_ACCOUNT"] = json.dumps(json.loads(sa))  # one line, so it fits the secrets file
             except ValueError:
-                return {"ok": False, "error": "the service account key is not the JSON file Google gave you"}
+                return no("The service account key is not the JSON file Google gave you.", 3, "service_account")
         tmp = self.cfg_path.with_suffix(".toml.new")
         tmp.write_text(text)
         try:
             config.load(tmp)
         except config.ConfigError as exc:
             tmp.unlink()
-            return {"ok": False, "error": str(exc)}
+            return no(str(exc), 3 if "chat" in str(exc) or plat in str(exc) else 2, "")
         try:
             for k, v in secs.items():
                 self._remember(k, v)
         except ValueError as exc:
             tmp.unlink()
-            return {"ok": False, "error": str(exc)}
+            return no(str(exc), 3, "")
+        if self.cfg_path.exists():
+            shutil.copy2(self.cfg_path, self.cfg_path.with_suffix(".toml.bak"))
         tmp.replace(self.cfg_path)
         return {"ok": True, "path": str(self.cfg_path)}
 
@@ -338,7 +373,21 @@ def collect(
 
 
 class Bridge:
-    """What the window's page may call (pywebview exposes public methods only). Nothing here returns a secret."""
+    """What the window's page may call (pywebview exposes public methods only). Nothing here returns a secret, and nothing here raises:
+    an exception reaches the page as {"ok": False, "error": ...}, never as a promise that fails with no message."""
+
+    def __getattribute__(self, name):
+        attr = object.__getattribute__(self, name)
+        if name.startswith("_") or not callable(attr):
+            return attr
+
+        def safe(*a, **k):
+            try:
+                return attr(*a, **k)
+            except Exception as exc:  # noqa: BLE001 - the page shows it; a silent failure is the bug this prevents
+                return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+
+        return safe
 
     def __init__(self, api: Api):
         self._api, self._window = api, None
@@ -351,6 +400,9 @@ class Bridge:
 
     def status(self) -> dict:
         return self._api.status()
+
+    def current(self) -> dict:
+        return self._api.current()
 
     def jobs(self) -> dict:  # cheap: no machine checks, so the page can poll it
         return {k: {"running": j.running, "code": j.code, "lines": j.lines[-60:]} for k, j in self._api.jobs.items()}

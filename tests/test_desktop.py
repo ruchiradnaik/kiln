@@ -31,7 +31,7 @@ def api(tmp_path, **kw):
 ANS = lambda tmp, **k: {  # noqa: E731
     "triggerers": "a@x.io, b@x.io",
     "repos": [{"path": str(tmp / "repo"), "name": "api", "description": "the API", "test_command": "pytest -q"}],
-    "platform": "slack", "chat": {"port": "9000", "channel": "C1"}, "reviewer": "codex", **k,
+    "platform": "slack", "chat": {"port": "9000", "channel": "C1", "public_url": "https://hub.x"}, "reviewer": "codex", **k,
 }  # fmt: skip
 
 
@@ -59,7 +59,11 @@ def test_gchat_webhook_lands_under_the_variable_the_config_names(tmp_path):
     a = api(tmp_path)
     r = a.save(
         {
-            "answers": ANS(tmp_path, platform="gchat", chat={"audience": "123", "space": "AAAA", "port": "8080"}),
+            "answers": ANS(
+                tmp_path,
+                platform="gchat",
+                chat={"audience": "123", "space": "AAAA", "port": "8080", "public_url": "https://hub.x"},
+            ),
             "secrets": {"webhook": "https://chat/hook"},
         }
     )
@@ -120,7 +124,7 @@ def test_the_bridge_saves_and_never_hands_a_secret_back(tmp_path):
     )  # kept on one line
     assert "hunter2" not in json.dumps([b.status(), b.jobs(), b.platforms()]) + (tmp_path / "factory.toml").read_text()
     bad = b.save({"people": "a@x.io", "repos": [{"path": str(tmp_path / "repo")}], "platform": "gchat",
-                  "fields": {"audience": "1", "service_account": "{not json"}, "port": "9000"})  # fmt: skip
+                  "fields": {"audience": "1", "service_account": "{not json", "public_url": "https://hub.x"}, "port": "9000"})  # fmt: skip
     assert "not the JSON file" in bad["error"]
 
 
@@ -151,8 +155,126 @@ def test_google_chat_falls_back_to_a_webhook_when_keys_are_blocked(tmp_path):
     """Live setup: the organisation blocked service account key creation; the space webhook is the way in."""
     b = desktop.Bridge(api(tmp_path))
     r = b.save({"people": "a@x.io", "repos": [{"path": str(tmp_path / "repo"), "name": "api"}], "platform": "gchat",
-                "fields": {"audience": "123", "space": "AAQAZ_8NrJw", "webhook": "https://chat.googleapis.com/v1/spaces/AAQAZ_8NrJw/messages?key=k"},
+                "fields": {"audience": "123", "public_url": "https://hub.x", "space": "AAQAZ_8NrJw", "webhook": "https://chat.googleapis.com/v1/spaces/AAQAZ_8NrJw/messages?key=k"},
                 "port": "9000"})  # fmt: skip
     assert r["ok"], r
     assert signin.saved(b._api.state_dir) == ["FACTORY_WEBHOOK_AAQAZ_8NRJW"]
     assert 'AAQAZ_8NrJw = "FACTORY_WEBHOOK_AAQAZ_8NRJW"' in (tmp_path / "factory.toml").read_text()
+
+
+# ---- Save must never fail quietly, and never lose what a person wrote by hand (the first live setup: "Saved" that saved nothing)
+HUB = "https://hub.x"
+
+
+def gchat(tmp_path, **fields):
+    return {"people": "a@x.io", "repos": [{"path": str(tmp_path / "repo"), "name": "api"}], "platform": "gchat",
+            "fields": {"audience": "123", "public_url": HUB, **fields}, "port": "8080"}  # fmt: skip
+
+
+def test_a_webhook_without_its_space_is_refused_at_the_space_field_not_dropped(tmp_path):
+    b = desktop.Bridge(api(tmp_path))
+    r = b.save(gchat(tmp_path, webhook="https://chat.googleapis.com/v1/spaces/S1/messages?key=k"))
+    assert not r["ok"] and r["step"] == 3 and r["field"] == "space" and "space id" in r["error"]
+    assert not (tmp_path / "factory.toml").exists() and signin.saved(b._api.state_dir) == []
+
+
+def test_google_chat_needs_a_way_to_post_unless_one_is_already_saved(tmp_path):
+    b = desktop.Bridge(api(tmp_path))
+    r = b.save(gchat(tmp_path, space="S1"))
+    assert not r["ok"] and r["field"] == "webhook"
+    b._api.env[wizard.webhook_env("S1")] = "https://chat/hook"  # saved by an earlier Save: masked fields are not shown again
+    assert b.save(gchat(tmp_path, space="S1"))["ok"]
+
+
+def test_every_refusal_names_the_step_and_field_to_fix(tmp_path):
+    b = desktop.Bridge(api(tmp_path))
+    assert b.save({**gchat(tmp_path, space="S1", webhook="h"), "people": ""})["field"] == "people"
+    no_git = {**gchat(tmp_path, space="S1", webhook="h"), "repos": [{"path": str(tmp_path / "repo")}, {"path": str(tmp_path)}]}
+    r = b.save(no_git)
+    assert (r["step"], r["field"]) == (2, "repo:1") and "not a git repository" in r["error"]
+    r = b.save(gchat(tmp_path, space="S1", webhook="h", public_url=""))
+    assert (r["step"], r["field"]) == (3, "public_url")
+
+
+def test_the_bridge_answers_every_call_even_when_python_raises(tmp_path):
+    b = desktop.Bridge(api(tmp_path))
+    b._api.save = lambda body: 1 / 0
+    r = b.save(gchat(tmp_path))
+    assert r == {"ok": False, "error": "ZeroDivisionError: division by zero"}
+    b._api.status = lambda: {}["x"]
+    assert not b.status()["ok"]
+
+
+HAND = """triggerers = ["old@x.io"]
+max_rework_rounds = 5
+reviewer_agent = "claude"
+chat_platform = "gchat"
+triage_min_confidence = 0.8
+
+[repos.api]
+path = "{repo}"
+description = "the API"
+test_command = ["python", "-m", "pytest", "-q"]
+sandbox_requirements = ["requirements-dev.txt"]
+
+[gchat]
+port = 8080
+public_url = "https://hub.x"
+audience = "123"
+ops_space = "S1"
+[gchat.webhooks]
+S1 = "FACTORY_WEBHOOK_S1"
+S2 = "FACTORY_WEBHOOK_S2"
+
+[[logs]]
+path = "/var/log/api.jsonl"
+repo = "api"
+service = "api"
+threshold = 5
+
+[[logs]]
+path = "/var/log/api-worker.log"
+repo = "api"
+
+[incidents]
+max_per_hour = 2
+cooldown_s = 600
+
+[[schedule]]
+name = "deps"
+every_hours = 24
+repo = "api"
+request = "Update dependencies."
+"""
+
+
+def test_saving_over_a_hand_written_config_keeps_what_the_window_does_not_show_and_a_backup(tmp_path):
+    a = api(tmp_path, env={"FACTORY_WEBHOOK_S1": "https://chat/hook", "CODEX_HOME": str(tmp_path / "nocodex")})
+    old = HAND.format(repo=tmp_path / "repo")
+    (tmp_path / "factory.toml").write_text(old)
+    form = desktop.Bridge(a).current()
+    assert form["people"] == "old@x.io" and form["platform"] == "gchat" and form["reviewer"] == "claude"
+    assert form["repos"] == [{"path": str(tmp_path / "repo"), "name": "api", "description": "the API",
+                              "test_command": "python -m pytest -q", "log": "/var/log/api.jsonl"}]  # fmt: skip
+    assert form["fields"] == {"public_url": "https://hub.x", "audience": "123", "space": "S1"} and form["port"] == "8080"
+    form["people"] = "old@x.io, new@x.io"
+    form["repos"][0]["log"] = "/var/log/api-v2.jsonl"
+    r = desktop.Bridge(a).save(form)
+    assert r["ok"], r
+    assert (tmp_path / "factory.toml.bak").read_text() == old
+    cfg = config.load(tmp_path / "factory.toml")
+    assert cfg.triggerers == ("old@x.io", "new@x.io") and cfg.max_rework_rounds == 5 and cfg.triage_min_confidence == 0.8
+    assert cfg.incidents_per_hour == 2 and cfg.incident_cooldown_s == 600
+    res = lambda p: str(__import__("pathlib").Path(p).resolve())  # noqa: E731 - /var is /private/var on macOS
+    assert [(s.path, s.threshold) for s in cfg.logs] == [(res("/var/log/api-v2.jsonl"), 5), (res("/var/log/api-worker.log"), 3)]
+    assert [s.name for s in cfg.schedules] == ["deps"]
+    text = (tmp_path / "factory.toml").read_text()
+    assert 'sandbox_requirements = ["requirements-dev.txt"]' in text and 'S2 = "FACTORY_WEBHOOK_S2"' in text
+
+
+def test_a_log_file_named_in_the_window_is_watched(tmp_path):
+    form = gchat(tmp_path, space="S1", webhook="h")
+    form["repos"][0]["log"] = "/var/log/api.jsonl"
+    assert desktop.Bridge(api(tmp_path)).save(form)["ok"]
+    (src,) = config.load(tmp_path / "factory.toml").logs
+    assert (src.path, src.repo, src.threshold) == (str(__import__("pathlib").Path("/var/log/api.jsonl").resolve()), "api", 3)
