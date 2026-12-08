@@ -95,7 +95,7 @@ def test_red_to_green():
         yield Path("/base")
 
     def run(rc_base, rc_head):
-        return lambda argv, cwd: (rc_base if cwd == "/base" else rc_head, "out")
+        return lambda argv, cwd: (rc_base if Path(cwd) == Path("/base") else rc_head, "out")
 
     f = checks.red_to_green(["tests/test_n.py"], ["pytest"], "/wt", run(1, 0), base)
     assert f.ok

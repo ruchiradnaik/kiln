@@ -176,7 +176,7 @@ def two_repos(tmp_path, repo):
     other = tmp_path / "other"
     other.mkdir()
     (tmp_path / "kiln.toml").write_text(
-        f'triggerers = ["ruchir"]\n[repos.api]\npath = "{repo}"\ndescription = "the users API"\n[repos.web]\npath = "{other}"\ndescription = "the web app"\n'
+        f'triggerers = ["ruchir"]\n[repos.api]\npath = "{repo.as_posix()}"\ndescription = "the users API"\n[repos.web]\npath = "{other.as_posix()}"\ndescription = "the web app"\n'
     )
     return config.load(tmp_path / "kiln.toml")
 

@@ -96,6 +96,12 @@ h2{font-size:44px;line-height:1.05}
 .go:focus-visible{outline:1.5px solid var(--mint);outline-offset:3px}
 .go .sq svg{width:18px;height:18px;stroke-width:2}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:22px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;padding:3px;gap:3px;background:var(--deep);margin-bottom:12px}
+.seg button{all:unset;padding:8px 14px;border-radius:6px;font:13px/1 var(--mono);color:var(--mut);cursor:pointer;transition:background .2s,color .2s}
+.seg button:hover{color:var(--ink)}
+.seg button[aria-pressed=true]{background:var(--mint);color:var(--on-mint)}
+.seg button:focus-visible{outline:1.5px solid var(--mint);outline-offset:2px}
+.cmd code.ps::before{content:"> "}
 
 .chip{display:inline-flex;align-items:center;gap:7px;height:22px;padding:0 8px;border-radius:3px;font:11px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
 .chip::before{content:"";width:6px;height:6px;background:currentColor}
@@ -191,10 +197,11 @@ footer .grow{flex:1}
    </ol>
   </div>
   <div class="frame" id="get"><span class="cx"></span>
-   <span class="label">Install: macOS and Linux</span>
+   <span class="label">Install</span>
+   <div class="seg" role="group" aria-label="Your system"><button type="button" data-os="unix" aria-pressed="true">macOS · Linux</button><button type="button" data-os="win" aria-pressed="false">Windows</button></div>
    <div class="cmd"><code id="cmd">curl -fsSL https://ruchiradnaik.github.io/kiln/install.sh | sh</code>
     <button class="btn" id="copy" type="button" aria-label="Copy the install command"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg>Copy</button></div>
-   <p class="hint">Installs the <code>kiln</code> command (with <a href="https://docs.astral.sh/uv/">uv</a>, from this release on GitHub), adds a Kiln app, and opens the setup wizard. No sudo. Running it again upgrades. <a href="install.sh">Read the script</a> first: it is short.</p>
+   <p class="hint" id="cmd-hint">Run it in a terminal. It installs the <code>kiln</code> command (with <a href="https://docs.astral.sh/uv/">uv</a>, from this release on GitHub), adds a Kiln app, and opens the setup wizard. No sudo. Running it again upgrades. <a id="script" href="install.sh">Read the script</a> first: it is short.</p>
    <span class="label">The setup wizard then</span>
    <ul class="list">
     <li class="item"><span class="n">01</span><b>Checks this machine</b><span class="chip ok">git · gh · docker</span><p>And builds the sandbox image once.</p></li>
@@ -302,9 +309,9 @@ footer .grow{flex:1}
   </div>
   <div class="frame"><span class="cx"></span>
    <ul class="list">
-    <li class="item"><span class="n">01</span><b>macOS or Linux</b><span class="chip ok">required</span><p>The setup window on Linux needs GTK or Qt for Python (pywebview). Windows is not supported yet.</p></li>
+    <li class="item"><span class="n">01</span><b>macOS, Windows or Linux</b><span class="chip ok">required</span><p>Windows 10 or 11 runs the agents in Docker Desktop (WSL 2 backend). On Linux the setup window needs GTK or Qt for Python (pywebview).</p></li>
     <li class="item"><span class="n">02</span><b>git and the GitHub CLI</b><span class="chip ok">required</span><p><code>gh auth login</code> once. Kiln pushes branches and opens draft PRs as you.</p></li>
-    <li class="item"><span class="n">03</span><b>OrbStack or Docker, running</b><span class="chip ok">required</span><p>Every agent runs in a container. The wizard builds the image.</p></li>
+    <li class="item"><span class="n">03</span><b>OrbStack, Docker Desktop or Docker, running</b><span class="chip ok">required</span><p>Every agent runs in a container. The wizard builds the image.</p></li>
     <li class="item"><span class="n">04</span><b>Claude Code</b><span class="chip ok">required</span><p><code>npm install -g @anthropic-ai/claude-code</code></p></li>
     <li class="item"><span class="n">05</span><b>Codex</b><span class="chip wait">recommended</span><p><code>npm install -g @openai/codex</code></p></li>
     <li class="item"><span class="n">06</span><b>A chat workspace you can add an app to</b><span class="chip ok">required</span><p>And a public https address for the hub, for example a Cloudflare tunnel.</p></li>
@@ -339,9 +346,17 @@ $('progress').innerHTML=secs.map(()=>'<i></i>').join('');
 function mark(i){links.forEach((a,j)=>a.setAttribute('aria-current',j==i));[...$('progress').children].forEach((p,j)=>p.className=j==i?'cur':j<i?'done':'')}
 const io=new IntersectionObserver(es=>{for(const e of es)if(e.isIntersecting)mark(secs.indexOf(e.target))},{rootMargin:'-45% 0px -50% 0px'});
 secs.forEach(s=>io.observe(s));mark(0);
+const OS={unix:{cmd:'curl -fsSL https://ruchiradnaik.github.io/kiln/install.sh | sh',script:'install.sh',ps:false,
+  hint:'Run it in a terminal. It installs the <code>kiln</code> command (with <a href="https://docs.astral.sh/uv/">uv</a>, from this release on GitHub), adds a Kiln app, and opens the setup wizard. No sudo. Running it again upgrades. <a id="script" href="install.sh">Read the script</a> first: it is short.'},
+ win:{cmd:'powershell -ExecutionPolicy ByPass -c "irm https://ruchiradnaik.github.io/kiln/install.ps1 | iex"',script:'install.ps1',ps:true,
+  hint:'Run it in PowerShell. It installs the <code>kiln</code> command (with <a href="https://docs.astral.sh/uv/">uv</a>, from this release on GitHub), adds Kiln to the Start menu, and opens the setup wizard. No administrator rights. Running it again upgrades. <a id="script" href="install.ps1">Read the script</a> first: it is short.'}};
+function pick(os){const o=OS[os];$('cmd').textContent=o.cmd;$('cmd').classList.toggle('ps',o.ps);$('cmd-hint').innerHTML=o.hint;
+ document.querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.os==os))}
+document.querySelectorAll('.seg button').forEach(b=>b.addEventListener('click',()=>pick(b.dataset.os)));
+pick(/Win/i.test(navigator.userAgentData?.platform||navigator.platform||navigator.userAgent)?'win':'unix');
 let t;function toast(msg){$('toast').textContent=msg;$('toast').hidden=false;clearTimeout(t);t=setTimeout(()=>$('toast').hidden=true,2200)}
 $('copy').addEventListener('click',async()=>{const text=$('cmd').textContent;
- try{await navigator.clipboard.writeText(text);toast('Copied. Paste it in a terminal.')}
+ try{await navigator.clipboard.writeText(text);toast('Copied. Paste it in '+($('cmd').classList.contains('ps')?'PowerShell.':'a terminal.'))}
  catch{const r=document.createRange();r.selectNodeContents($('cmd'));const s=getSelection();s.removeAllRanges();s.addRange(r);toast('Selected. Press Cmd+C (Ctrl+C on Linux) to copy.')}});
 </script>
 </body></html>

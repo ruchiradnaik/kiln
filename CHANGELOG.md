@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.1 (2026-12-08)
+
+- **Windows**: `install.ps1` installs Kiln with no administrator rights and adds it to the Start menu (a windowed `kiln-app`, so no
+  console flashes). Agents run in Docker Desktop. File claims, the sign-in commands and the engine checks work without POSIX-only APIs.
+- **The site** offers the right install command for macOS · Linux or Windows.
+- A command run before the first setup says to run `kiln setup` instead of printing a raw error.
+- The macOS app and the Linux launcher read your shell's rc file, so tools on a PATH set there (nvm, OrbStack) are found.
+- The log watcher tells a rotated log from the same one by its first line (ext4 can reuse a deleted file's inode).
+- CI runs the tests and a real install on Linux, macOS and Windows for every commit.
+
 ## 1.0.0 (2026-12-08)
 
 The first release of **Kiln** (formerly the software factory).

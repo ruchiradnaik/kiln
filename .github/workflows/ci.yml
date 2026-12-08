@@ -95,10 +95,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "kiln --version failed" }
           if (-not (Test-Path (Join-Path $Bin 'kiln-app.exe'))) { throw "kiln-app.exe missing" }
           $out = & (Join-Path $Bin 'kiln.exe') doctor 2>&1 | Out-String
+          $code = $LASTEXITCODE
           Write-Host $out
-          if ($LASTEXITCODE -ne 2 -or $out -notmatch 'run `kiln setup`') { throw "doctor before setup should say to run kiln setup" }
+          if ($code -ne 2 -or -not $out.Contains('run `kiln setup`')) { throw "doctor before setup should say to run kiln setup (exit $code)" }
           $Lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'Kiln.lnk'
           if (-not (Test-Path $Lnk)) { throw "Start menu shortcut missing" }
+          $global:LASTEXITCODE = 0  # doctor's expected 2 is not this step's result
 
   secrets:
     name: gitleaks (full history)

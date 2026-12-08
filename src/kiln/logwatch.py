@@ -146,7 +146,7 @@ class Tailer:
         *lines, self._buf = (self._buf + data).split(b"\n")
         if drop_first and lines:
             lines = lines[1:]  # began mid-line
-        return [x.decode("utf-8", "replace") for x in lines if x.strip()]
+        return [x.decode("utf-8", "replace").rstrip("\r") for x in lines if x.strip()]  # CRLF logs (Windows) too
 
 
 @dataclass

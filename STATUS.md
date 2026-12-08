@@ -15,7 +15,7 @@ What is built, what is pending, and what has never been run live. Updated 2026-1
   a draft PR never marked ready, a stale base branch, the Codex command line, a failed review vanishing in the worker pool, and the setup
   window saving without saying what was wrong.
 
-Not run live yet: Slack, Teams, GitHub Actions runners (experimental), Linux desktop, rework rounds driven by a reviewer's findings on a
+Installed and tested in CI on every commit: Linux, macOS and Windows. Not run live yet: Slack, Teams, team runners (preview), a desktop session on Linux or Windows, rework rounds driven by a reviewer's findings on a
 live PR.
 
 ## Done

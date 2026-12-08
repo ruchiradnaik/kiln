@@ -7,12 +7,13 @@ your services' logs and turns a failure that keeps happening into a tested fix i
 Site: **https://ruchiradnaik.github.io/kiln/**
 
 ```bash
-curl -fsSL https://ruchiradnaik.github.io/kiln/install.sh | sh
+curl -fsSL https://ruchiradnaik.github.io/kiln/install.sh | sh                                   # macOS, Linux
+powershell -ExecutionPolicy ByPass -c "irm https://ruchiradnaik.github.io/kiln/install.ps1 | iex"  # Windows
 ```
 
 The installer puts the `kiln` command on your machine (an isolated install of this release, with [uv](https://docs.astral.sh/uv/)), adds
 a Kiln app, and opens the setup wizard: machine check, sign-in with your own Claude and ChatGPT subscriptions (no API keys), people and
-repositories, chat platform. macOS and Linux. Details, the manual install and running it as a service: [INSTALL.md](INSTALL.md).
+repositories, chat platform. macOS, Windows (Docker Desktop) and Linux. Details, the manual install and running it as a service: [INSTALL.md](INSTALL.md).
 
 ## What happens
 

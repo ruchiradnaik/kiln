@@ -251,7 +251,7 @@ def test_a_codex_subscription_login_works_with_a_throwaway_copy_and_its_own_host
     def spy(argv, **kw):
         if argv[1:3] == ["run", "--rm"]:
             m = [a for a in argv if a.endswith(":/codex-home:rw")]
-            copies.append(Path(m[0].split(":")[0]))
+            copies.append(Path(m[0].rsplit(":/codex-home", 1)[0]))  # not split(":"): C:\\ on Windows
             assert (copies[0] / "auth.json").read_text() == '{"tokens": "login-secret"}'  # a copy exists while the review runs
         return real(argv, **kw)
 
@@ -317,7 +317,9 @@ def test_a_repo_with_requirements_gets_its_own_sandbox_image(tmp_path):
     image, files, cf = built[0]
     assert image == "kiln-sandbox-demo-api:latest" and files == ["Containerfile", "requirements-dev.txt", "requirements.txt"]
     assert cf.startswith(f"FROM {runner.IMAGE}") and "-r /tmp/req/requirements-dev.txt" in cf
-    (tmp_path / "f.toml").write_text(f'[repos.api]\npath = "{repo}"\nsandbox_requirements = ["requirements-dev.txt"]\n')
+    (tmp_path / "f.toml").write_text(
+        f'[repos.api]\npath = "{repo.as_posix()}"\nsandbox_requirements = ["requirements-dev.txt"]\n'
+    )
     c = config.load(tmp_path / "f.toml").for_repo("api")
     assert engine.sandboxed_runner("implement", c).image == "kiln-sandbox-demo-api:latest"
     assert engine.sandboxed_runner("implement").image == runner.IMAGE

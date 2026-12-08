@@ -9,7 +9,7 @@ local Docker sandbox, and the only services it talks to are your git host, your 
 
 **Status (v1.0.0):** run live end to end on macOS with OrbStack and Google Chat: a question answered in chat, a build request taken
 from chat to a draft PR, and a log incident fixed through a Codex review to a draft PR. Slack and Teams pass their tests but have not
-been run live yet. Linux is supported by the installer; its setup window needs GTK or Qt for pywebview. Windows is not supported.
+been run live yet. Windows (1.0.1) and Linux are installed and tested on every commit in CI; the Linux setup window needs GTK or Qt for pywebview.
 
 ## 1. What you need
 
@@ -17,7 +17,7 @@ been run live yet. Linux is supported by the installer; its setup window needs G
 |---|---|
 | git | `git --version`. Python 3.13 comes with the install (uv fetches it); so does pywebview, which draws the setup window |
 | GitHub access for pushing and opening PRs | `gh auth login` once |
-| OrbStack (macOS) or Docker, running | the setup wizard checks it and builds the sandbox image for you |
+| OrbStack (macOS), Docker Desktop (Windows) or Docker, running | the setup wizard checks it and builds the sandbox image for you |
 | Claude Code installed | `npm install -g @anthropic-ai/claude-code` |
 | Codex installed (recommended: a second model reviews) | `npm install -g @openai/codex`. No Codex? Claude reviews instead |
 | A chat platform | Google Chat, Slack or Microsoft Teams, and rights to create an app there |
@@ -27,6 +27,15 @@ been run live yet. Linux is supported by the installer; its setup window needs G
 ```bash
 curl -fsSL https://ruchiradnaik.github.io/kiln/install.sh | sh
 ```
+
+On Windows 10 or 11, in PowerShell ([read it first](docs/install.ps1)):
+
+```powershell
+powershell -ExecutionPolicy ByPass -c "irm https://ruchiradnaik.github.io/kiln/install.ps1 | iex"
+```
+
+It does the same with no administrator rights and adds Kiln to the Start menu. Agents run in Docker Desktop (WSL 2 backend); the
+setup wizard checks for it. If the Claude sign-in button cannot capture the token on Windows, use *Paste a token instead*.
 
 The script ([read it first](docs/install.sh); it is short) installs [uv](https://docs.astral.sh/uv/) if you have no uv, installs the
 `kiln` command as an isolated Python 3.13 tool from this release's tag on GitHub, adds a Kiln app (macOS: `~/Applications/Kiln.app`;

@@ -3,6 +3,7 @@
 import hashlib
 import hmac
 import json
+import os
 
 import pytest
 
@@ -145,7 +146,7 @@ def test_teams_replies_through_the_service_url_with_a_cached_token(tmp_path):
 
 def cfg_for(tmp_path, platform, table=""):
     f = tmp_path / "f.toml"
-    f.write_text(f'repo = "."\nstate_dir = "{tmp_path}/s"\nchat_platform = "{platform}"\n{table}')
+    f.write_text(f'repo = "."\nstate_dir = "{tmp_path.as_posix()}/s"\nchat_platform = "{platform}"\n{table}')
     return config.load(f)
 
 
@@ -177,4 +178,4 @@ def test_the_secrets_file_keeps_only_names_the_factory_owns(tmp_path):
     env = {}
     signin.load(tmp_path, env)
     assert env == {"CLAUDE_CODE_OAUTH_TOKEN": "tok", "FACTORY_SLACK_BOT_TOKEN": "xoxb-1"}
-    assert oct((tmp_path / "sign-in.env").stat().st_mode & 0o777) == "0o600"
+    assert os.name == "nt" or oct((tmp_path / "sign-in.env").stat().st_mode & 0o777) == "0o600"  # Windows has no POSIX modes

@@ -1,6 +1,7 @@
 """The persona: read on the person's device, distilled, never quoted, kept only as a 0600 profile, and used in the twin's prompt."""
 
 import json
+import os
 import stat
 from types import SimpleNamespace
 
@@ -55,7 +56,7 @@ def test_the_profile_is_a_private_file_and_raw_input_is_not_kept(tmp_path):
     (tmp_path / "transcripts" / "ruchir" / "m.txt").write_text("ruchir: keep it small\n")
     p = persona.refresh(FakeAgent('{"tone": "terse"}'), "ruchir", tmp_path, ".")
     f = tmp_path / "personas" / "ruchir.json"
-    assert p.tone == "terse" and stat.S_IMODE(f.stat().st_mode) == 0o600
+    assert p.tone == "terse" and (os.name == "nt" or stat.S_IMODE(f.stat().st_mode) == 0o600)  # Windows has no POSIX modes
     assert "keep it small" not in f.read_text()
     assert persona.PersonaStore(tmp_path / "personas").get("ruchir") == p
 

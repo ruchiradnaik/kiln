@@ -1,6 +1,7 @@
 """The desktop setup wizard's backend (the Api the window calls), with the commands faked."""
 
 import json
+import os
 import re
 import time
 
@@ -128,6 +129,7 @@ def test_the_bridge_saves_and_never_hands_a_secret_back(tmp_path):
     assert "not the JSON file" in bad["error"]
 
 
+@pytest.mark.skipif(os.name == "nt", reason="no pty on Windows: sign-in runs through pipes there")
 def test_sign_in_runs_in_a_wide_terminal_so_the_token_is_not_wrapped():
     job = desktop.Job(["stty", "size"], {}, use_pty=True)
     while job.running:
@@ -250,11 +252,11 @@ request = "Update dependencies."
 
 def test_saving_over_a_hand_written_config_keeps_what_the_window_does_not_show_and_a_backup(tmp_path):
     a = api(tmp_path, env={"FACTORY_WEBHOOK_S1": "https://chat/hook", "CODEX_HOME": str(tmp_path / "nocodex")})
-    old = HAND.format(repo=tmp_path / "repo")
+    old = HAND.format(repo=(tmp_path / "repo").as_posix())
     (tmp_path / "kiln.toml").write_text(old)
     form = desktop.Bridge(a).current()
     assert form["people"] == "old@x.io" and form["platform"] == "gchat" and form["reviewer"] == "claude"
-    assert form["repos"] == [{"path": str(tmp_path / "repo"), "name": "api", "description": "the API",
+    assert form["repos"] == [{"path": (tmp_path / "repo").as_posix(), "name": "api", "description": "the API",
                               "test_command": "python -m pytest -q", "log": "/var/log/api.jsonl"}]  # fmt: skip
     assert form["fields"] == {"public_url": "https://hub.x", "audience": "123", "space": "S1"} and form["port"] == "8080"
     form["people"] = "old@x.io, new@x.io"
@@ -265,7 +267,7 @@ def test_saving_over_a_hand_written_config_keeps_what_the_window_does_not_show_a
     cfg = config.load(tmp_path / "kiln.toml")
     assert cfg.triggerers == ("old@x.io", "new@x.io") and cfg.max_rework_rounds == 5 and cfg.triage_min_confidence == 0.8
     assert cfg.incidents_per_hour == 2 and cfg.incident_cooldown_s == 600
-    res = lambda p: str(__import__("pathlib").Path(p).resolve())  # noqa: E731 - /var is /private/var on macOS
+    res = lambda p: str((tmp_path / p).resolve())  # noqa: E731 - as the config resolves it (macOS /private/var, the Windows drive)
     assert [(s.path, s.threshold) for s in cfg.logs] == [(res("/var/log/api-v2.jsonl"), 5), (res("/var/log/api-worker.log"), 3)]
     assert [s.name for s in cfg.schedules] == ["deps"]
     text = (tmp_path / "kiln.toml").read_text()
@@ -277,7 +279,7 @@ def test_a_log_file_named_in_the_window_is_watched(tmp_path):
     form["repos"][0]["log"] = "/var/log/api.jsonl"
     assert desktop.Bridge(api(tmp_path)).save(form)["ok"]
     (src,) = config.load(tmp_path / "kiln.toml").logs
-    assert (src.path, src.repo, src.threshold) == (str(__import__("pathlib").Path("/var/log/api.jsonl").resolve()), "api", 3)
+    assert (src.path, src.repo, src.threshold) == (str((tmp_path / "/var/log/api.jsonl").resolve()), "api", 3)
 
 
 def test_the_config_is_the_folders_own_or_else_the_one_in_home(tmp_path):
@@ -303,3 +305,13 @@ def test_a_command_before_the_first_setup_says_to_run_setup(tmp_path, capsys):
     assert cli.main(["-c", str(tmp_path / "kiln.toml"), "doctor"]) == 2
     err = capsys.readouterr().err
     assert "run `kiln setup`" in err and "Errno" not in err
+
+
+@pytest.mark.skipif(os.name == "nt", reason="no pty on Windows")
+def test_a_line_printed_just_before_exit_is_kept():
+    """claude setup-token prints the token and exits at once; macOS drops pty output nobody read before the terminal closed."""
+    for _ in range(20):
+        job = desktop.Job(["/bin/sh", "-c", "printf sk-ant-oat01-last"], {}, use_pty=True)
+        while job.running:
+            time.sleep(0.01)
+        assert job.lines == ["sk-ant-oat01-last"]

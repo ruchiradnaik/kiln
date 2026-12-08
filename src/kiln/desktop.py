@@ -42,8 +42,8 @@ class Job:
             # a wide terminal, so a sign-in token is printed on one line (an 80-column wrap cut the saved token short)
             fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 50, 1000, 0, 0))
             self.proc = subprocess.Popen(argv, stdin=slave, stdout=slave, stderr=slave, env=env, cwd=cwd, close_fds=True)  # noqa: S603
-            os.close(slave)
-            self._read = lambda: os.read(self._master, 4096).decode(errors="replace")
+            self._slave = slave  # kept open until the output is drained: macOS drops unread pty output once the last slave closes
+            self._read = self._read_pty
         else:  # pipes; on Windows (no pty) a sign-in command is told the terminal is wide, for the same reason
             self._master = None
             self.proc = subprocess.Popen(
@@ -58,6 +58,19 @@ class Job:
             )  # noqa: S603
             self._read = lambda: self.proc.stdout.readline()
         threading.Thread(target=self._pump, daemon=True).start()
+
+    def _read_pty(self) -> str:
+        """The next output, or "" once the command has exited and nothing is left. A sign-in command prints its token and exits at
+        once, so the last read must happen after the exit, not race it."""
+        import select
+
+        while True:
+            ready, _, _ = select.select([self._master], [], [], 0.1)
+            if ready:
+                return os.read(self._master, 4096).decode(errors="replace")
+            if self.proc.poll() is not None:
+                os.close(self._slave)
+                return ""
 
     def _pump(self) -> None:
         buf = ""
