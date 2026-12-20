@@ -5,7 +5,14 @@ Everyone on the team sees the same threads, asks Kiln for work, discusses it wit
 exactly as they would in Slack. The app looks like the setup wizard. This is the chat side of
 [PLAN_MULTIPLAYER.md](PLAN_MULTIPLAYER.md) and the twins of [PLAN_TWIN.md](PLAN_TWIN.md); it adds no new way to build code.
 
-Status: decided 2026-12-20 (see Decisions). C0 built 2026-12-20, not released; C1-C3 not built.
+Status: decided 2026-12-20 (see Decisions). C0 and C1 built 2026-12-20, not released; C2-C3 not built.
+C1 as built: `hub.py` (the `/c/` API, `HubClient`, `HubAdapter`), `team.py` (people, invites, groups, members, repository
+invitations), `kiln team invite|remove`, *Join a team* in the setup window, a group's *people* panel in the chat window. The tables
+are `chat_groups`, `chat_members`, `chat_people`, `chat_invites`, `chat_repo_invites`, `chat_sections` and `chat_threads.grp` (named
+like the C0 chat tables; `group` is an SQL keyword). A thread with no group is the whole hub's ("Everyone"). Tested: two Kiln app
+engines and the hub's `kiln serve` on one machine over loopback, each message seen by the other in under 0.1 s, Kiln answering the
+joined person. Not yet tried: two laptops through a tunnel, a real GitHub collaborator invite, Postgres. The workers still use their own
+`FACTORY_WORKER_TOKEN` (C2 joins them to the hub token).
 
 ## Today
 

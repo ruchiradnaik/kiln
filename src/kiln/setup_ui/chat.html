@@ -89,6 +89,7 @@ h1{font:300 46px/1.04 var(--sans);letter-spacing:-.035em;color:var(--mint);margi
 @keyframes blink{50%{opacity:.25}}
 @media (prefers-reduced-motion:reduce){.working .dot{animation:none}}
 .m.kiln{border-left:1px solid var(--mint);padding-left:16px}.m.kiln .who{color:var(--mint)}
+.m.them{border-left:1px solid var(--line);padding-left:16px}.m.them .tx{white-space:pre-wrap}
 .m.me{align-self:flex-end;background:var(--panel-2);border:1px solid var(--line);border-radius:10px;padding:12px 16px}
 .m a{color:var(--mint-2);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 .card{position:relative;margin-top:12px;border:1px solid var(--line);background:linear-gradient(180deg,rgba(17,37,41,.55),rgba(14,31,34,.35));
@@ -118,6 +119,25 @@ textarea{resize:none;font:14px/1.5 var(--mono);color:var(--ink);background:trans
 textarea::placeholder{color:var(--dim);opacity:1}textarea:focus{outline:none}
 .send{all:unset;display:grid;place-items:center;width:40px;height:40px;border-radius:10px;background:var(--mint);color:var(--on-mint);cursor:pointer;flex:none}
 .send svg{width:18px;height:18px;stroke-width:2}.send:hover{filter:brightness(1.08)}.send:focus-visible{outline:1.5px solid var(--mint);outline-offset:3px}
+/* a team: sections, groups and a group's People panel */
+nav .sec-h{padding:18px 10px 2px;font:10.5px/1 var(--pixel);letter-spacing:.06em;color:var(--mint)}
+nav .proj-h .acts{display:flex;gap:2px}
+.panel{position:absolute;inset:0;z-index:7;overflow:auto;padding:40px 56px 60px;background:var(--bg);user-select:text}
+.panel header{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:6px}
+.panel h2{font:300 32px/1.1 var(--sans);letter-spacing:-.02em;color:var(--mint)}
+.panel h3{font:11px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--mut);margin:28px 0 10px}
+.panel .sub{font-size:13px;color:var(--mut);margin-top:6px}
+.panel ul{list-style:none;padding:0;max-width:760px;border-top:1px solid var(--line)}
+.panel li{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid var(--line)}
+.panel li>b{font:500 14px/1.3 var(--sans)}.panel li>small{flex:1;font:12px/1.3 var(--mono);color:var(--mut)}
+.panel label{display:inline-flex;align-items:center;gap:6px;font:12px/1 var(--mono);color:var(--mut);cursor:pointer}
+.panel .acc{flex-basis:100%}.panel .acc:empty{display:none}
+.panel .acc table{border-collapse:collapse;font:12.5px/1.4 var(--mono);margin:4px 0 10px}
+.panel .acc td{padding:5px 18px 5px 0;border-bottom:1px solid var(--line)}
+.panel .row{display:flex;gap:8px;align-items:center;max-width:760px}
+.panel input,.panel select{height:32px;padding:0 10px;border-radius:7px;border:1px solid var(--line);background:var(--deep);color:var(--ink);font:13px var(--mono)}
+.panel input{flex:1;min-width:0}.panel input:focus,.panel select:focus{outline:1.5px solid var(--mint);outline-offset:1px}
+.state{font:11px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase}.state.has_access{color:var(--mint)}.state.needs_admin{color:#ffcf70}
 .toast{position:absolute;left:50%;bottom:170px;transform:translateX(-50%);z-index:6;padding:10px 14px;border-radius:8px;font-size:14px;
   background:rgba(11,38,30,.94);color:var(--mint);border:1px solid var(--line-hi)}
 .toast:empty{display:none}
@@ -137,6 +157,7 @@ textarea::placeholder{color:var(--dim);opacity:1}textarea:focus{outline:none}
   <nav id="threads" aria-label="Threads"></nav></aside>
  <main>
   <div id="log" role="log" aria-live="polite"></div>
+  <section class="panel" id="panel" hidden aria-label="Group"></section>
   <div class="toast" id="toast" role="status"></div>
   <form class="bar" id="f"><label for="t" hidden>Message to Kiln</label>
    <div class="files" id="files"></div>
@@ -151,6 +172,7 @@ textarea::placeholder{color:var(--dim);opacity:1}textarea:focus{outline:none}
 </div>
 <script>
 const $=id=>document.getElementById(id);let api=null,me='',version='0',thread='',shown=0,rows=[],projects=[],draft='',files=[],cursor=0,unread=new Set(),pendingUpdate=null;
+let team=false,groups=[],sections=[],draftGroup='',groupsAt=0;// a team (Kiln hub): groups, and this person's own sections
 const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const newId=()=>String(Date.now());
 const parts=v=>(v.match(/\d+/g)||[]).slice(0,3).map(Number);
@@ -175,28 +197,31 @@ function md(src){// Kiln's answers: a small, safe markdown (everything is escape
   close()});
  return h}
 function who(m){if(m.author!=='kiln')return m.author===me?'You':m.author;const t=/^\[([^\]]+)\]/.exec(m.text);return t?t[1]:'Kiln'}
-function msg(m,trace=''){const mine=m.author!=='kiln',pr=!mine&&PR.exec(m.text);
+const toKiln=t=>/^\s*<?@(kiln|factory)\b/i.test(t);
+function msg(m,trace=''){const mine=m.author!=='kiln',pr=!mine&&PR.exec(m.text),cls=m.author==='kiln'?'kiln':m.author===me?'me':'them';
  let card='';
  if(pr)card=`<div class="card"><span class="chip">Pull request</span><b>#${pr[2]}<small>${esc(pr[1])}</small></b><button class="btn" data-u="${esc(pr[0])}">Open</button></div>`;
  if(m.kind==='notice'&&newer(tagOf(m))){const v=tagOf(m);pendingUpdate=v;
   card=`<div class="card"><span class="chip">Update</span><b>Kiln ${esc(v)}<small>Installs it, then reopens Kiln.</small></b><button class="btn mint" data-act="update">Update now</button></div>`}
- return `<div class="m ${mine?'me':'kiln'}"><div class="who">${esc(who(m))}</div>${trace}<div class="tx">${mine?body(m.text):md(m.text)}</div>${card}</div>`}
+ return `<div class="m ${cls}"><div class="who">${esc(who(m))}</div>${trace}<div class="tx">${mine?body(m.text):md(m.text)}</div>${card}</div>`}
 function render(){if(!thread||!rows.length){$('log').innerHTML=empty();return}
  let h='',steps=[];
  const trace=live=>{if(!steps.length)return '';const n=steps.length,s=`<details class="steps"${live?' open':''}><summary>${live?'Working':'Worked'} · ${n} step${n>1?'s':''}</summary><ol>${steps.map(x=>`<li>${esc(x)}</li>`).join('')}</ol></details>`;steps=[];return s};
  for(const m of rows){if(m.kind==='step'){steps.push(m.text);continue}h+=m.author==='kiln'?msg(m,trace(false)):trace(false)+msg(m)}
- const last=rows[rows.length-1];// Kiln has not answered the last message yet: say what it is doing right now
- if(last.author!=='kiln'||last.kind==='step')h+=`<div class="m kiln"><div class="who">Kiln</div>${trace(true)}<div class="working"><span class="dot"></span>${esc(last.kind==='step'?last.text:'Thinking')}</div></div>`;
+ const last=rows[rows.length-1];// Kiln has not answered the last message to it yet: say what it is doing right now
+ if(last.kind==='step'||last.author!=='kiln'&&toKiln(last.text))h+=`<div class="m kiln"><div class="who">Kiln</div>${trace(true)}<div class="working"><span class="dot"></span>${esc(last.kind==='step'?last.text:'Thinking')}</div></div>`;
  $('log').innerHTML=h;$('log').scrollTop=1e9}
 function empty(){return `<div class="intro"><p class="count">01 <span>/ chat</span></p><h1>Ask Kiln.</h1>
  <p class="lede">Plain words go to Claude Code in a sandbox, in your repository. Ask for a pull request when a change is ready: a person merging it is the only way code reaches <code>main</code>.</p></div>`}
-async function show(id,project){thread=id;shown=0;rows=[];files=[];chips();unread.delete(id);if(project!==undefined)draft=project;
+async function show(id,project,group){thread=id;shown=0;rows=[];files=[];chips();unread.delete(id);if(project!==undefined)draft=project;
+ if(group!==undefined)draftGroup=group;$('panel').hidden=true;
  $('log').innerHTML='';$('file').textContent=id?'chat.thread':'chat.new';await load();draw();$('t').focus()}
 function chips(){$('files').innerHTML=files.map((f,i)=>`<span class="file-chip">${esc(f)}<button type="button" data-rm="${i}" aria-label="Remove ${esc(f)}">×</button></span>`).join('')}
 async function load(){if(!thread)return render();const ms=await api.messages(thread,shown);
  if(ms.length){rows=rows.concat(ms);shown=ms[ms.length-1].seq;render()}else if(!rows.length)render()}
 let threadList=[];
 async function draw(){const ts=threadList=await api.threads();
+ if(team)return drawTeam(ts);
  const item=t=>`<button type="button" data-t="${esc(t.id)}" aria-current="${t.id===thread}"><span>${esc(t.title.replace(/^@kiln\s*/i,'')||'(new thread)')}</span>${unread.has(t.id)?'<i aria-label="unread"></i>':''}</button>`;
  const names=projects.map(p=>p.name),other=ts.filter(t=>!names.includes(t.project));// threads grouped under their project (a repo)
  $('threads').innerHTML=projects.map(p=>{const mine=ts.filter(t=>t.project===p.name);
@@ -205,9 +230,65 @@ async function draw(){const ts=threadList=await api.threads();
   (other.length?`<div class="proj-h"><span>${projects.length?'Other':'Threads'}</span></div>`+other.map(item).join(''):'');
  const cur=ts.find(t=>t.id===thread),p=cur?cur.project:draft;$('proj').innerHTML=p?`in <b>${esc(p)}</b>`:'';
  const up=pendingUpdate;$('upd').hidden=!up;if(up)$('upd').textContent='Update to '+up}
+const item=t=>`<button type="button" data-t="${esc(t.id)}" aria-current="${t.id===thread}"><span>${esc(t.title.replace(/^@kiln\s*/i,'')||'(new thread)')}</span>${unread.has(t.id)?'<i aria-label="unread"></i>':''}</button>`;
+async function loadGroups(){const g=await api.groups(),s=await api.sections();if(g.ok)groups=g.result;if(s.ok)sections=s.result;groupsAt=Date.now()}
+function drawTeam(ts){// sections (this person's own folders) of groups, each with its threads; then threads the whole hub shares
+ const byId=Object.fromEntries(groups.map(g=>[g.id,g])),placed=new Set();
+ const grp=g=>`<div class="proj-h"><span title="${esc(g.repos.join(', '))}">${esc(g.name)}</span><span class="acts"><button type="button" data-pp="${esc(g.id)}" aria-label="People in ${esc(g.name)}" title="People">people</button><button type="button" data-ng="${esc(g.id)}" aria-label="New thread in ${esc(g.name)}">+</button></span></div>`+
+  (ts.filter(t=>t.group===g.id).map(item).join('')||'<div class="none">No threads yet</div>');
+ let h=sections.map(s=>{const gs=s.groups.filter(id=>byId[id]&&!placed.has(id)&&placed.add(id));
+  return gs.length?`<div class="sec-h">${esc(s.name)}</div>`+gs.map(id=>grp(byId[id])).join(''):''}).join('');
+ const rest=groups.filter(g=>!placed.has(g.id));if(rest.length)h+=(h?'<div class="sec-h">Groups</div>':'')+rest.map(grp).join('');
+ const hubwide=ts.filter(t=>!t.group);
+ h+=`<div class="proj-h"><span>Everyone</span><span class="acts"><button type="button" data-ng="" aria-label="New thread for everyone">+</button></span></div>`+(hubwide.map(item).join('')||'<div class="none">No threads yet</div>');
+ h+=`<div class="proj-h"><button type="button" data-newgroup>+ new group</button></div>`;
+ $('threads').innerHTML=h;
+ const cur=ts.find(t=>t.id===thread),gid=cur?cur.group:draftGroup,g=byId[gid];$('proj').innerHTML=g?`in <b>${esc(g.name)}</b>`:'to <b>everyone</b>';
+ const up=pendingUpdate;$('upd').hidden=!up;if(up)$('upd').textContent='Update to '+up}
+const STATE={none:'Not invited',invited:'Invited',has_access:'Has access',needs_admin:'Needs an admin'};
+async function people(gid){await loadGroups();const g=groups.find(x=>x.id===gid);if(!g)return;const owner=g.role==='owner';
+ const all=owner?((await api.people()).result||[]):[],inG=new Set(g.members.map(m=>m.login)),can=all.filter(p=>!inG.has(p.login));
+ const sec=(sections.find(s=>s.groups.includes(gid))||{}).name||'';
+ let h=`<header><h2>${esc(g.name)}</h2><button type="button" class="btn" data-close>Close</button></header>
+ <p class="sub">${g.repos.length?'Repositories: '+g.repos.map(esc).join(', '):'No repositories'}</p><h3>People</h3><ul>`+
+  g.members.map(m=>`<li><b>${esc(m.login)}</b><small>${esc(m.role)}${m.github&&m.github.toLowerCase()!==m.login?' · GitHub '+esc(m.github):''}</small>`+
+   (owner?`<button type="button" class="btn" data-acc="${esc(m.login)}">Repositories</button>`+(m.login!==me?`<label><input type="checkbox" data-rr="${esc(m.login)}">Remove from repositories</label><button type="button" class="btn" data-rmm="${esc(m.login)}">Remove</button>`:''):'')+
+   `<div class="acc" id="acc-${esc(m.login)}"></div></li>`).join('')+'</ul>';
+ if(owner)h+=`<h3>Add someone who joined</h3><div class="row"><select id="add-who" aria-label="Person">${can.map(p=>`<option>${esc(p.login)}</option>`).join('')}</select>
+  <select id="add-role" aria-label="Role"><option>member</option><option>owner</option></select><button type="button" class="btn mint" data-add ${can.length?'':'disabled'}>Add</button></div>
+  ${can.length?'':'<p class="sub">Everyone who joined is in this group. Invite someone new below.</p>'}
+  <h3>Invite someone new</h3><div class="row"><input id="inv-email" type="email" placeholder="name@example.com" aria-label="Email"><button type="button" class="btn" data-inv>Get a code</button></div><p class="sub" id="inv-out"></p>`;
+ h+=`<h3>Your section</h3><div class="row"><input id="sec" value="${esc(sec)}" placeholder="e.g. Work" aria-label="Section"><button type="button" class="btn" data-sec>Save</button></div><p class="sub">A folder in your sidebar. Nobody else's sidebar changes.</p>`;
+ $('panel').innerHTML=h;$('panel').hidden=false;$('panel').dataset.g=gid}
+async function access(gid,login,invite){const el=$('acc-'+login);if(!el)return;
+ const r=invite?await api.invite_repos(gid,login):await api.repo_access(gid,login);if(!r.ok)return toast(r.error);
+ el.innerHTML=`<table>${r.result.map(a=>`<tr><td>${esc(a.repo)}</td><td>${esc(a.permission)}</td><td class="state ${a.state}">${STATE[a.state]||esc(a.state)}</td><td>${a.link?`<a data-u="${esc(a.link)}">Send it by hand</a>`:''}</td></tr>`).join('')}</table>`+
+  (r.result.some(a=>a.state==='none')?`<button type="button" class="btn mint" data-invite="${esc(login)}">Invite to repositories</button> <span class="sub">GitHub sends ${esc(login)} an invitation with push access.</span>`:'')}
+function newGroup(){$('panel').innerHTML=`<header><h2>New group</h2><button type="button" class="btn" data-close>Close</button></header>
+ <p class="sub">A group is one project: its repositories, its people and its threads. You are its owner.</p>
+ <h3>Name</h3><div class="row"><input id="g-name" placeholder="Shop" aria-label="Name"></div>
+ <h3>Repositories</h3><div class="row"><input id="g-repos" placeholder="acme/shop, acme/shop-web" aria-label="Repositories, owner/name"></div>
+ <p class="sub">Nothing goes to GitHub until you invite someone to them.</p><h3></h3><button type="button" class="btn mint" data-mkgroup>Create</button>`;
+ $('panel').hidden=false;$('g-name').focus()}
+async function panelClick(e){const gid=$('panel').dataset.g,d=x=>e.target.closest(x);let r;
+ if(d('[data-close]')){$('panel').hidden=true;return}
+ if(d('[data-mkgroup]')){r=await api.create_group($('g-name').value,$('g-repos').value);if(!r.ok)return toast(r.error);await loadGroups();draw();return people(r.result)}
+ if(d('[data-acc]'))return access(gid,d('[data-acc]').dataset.acc,false);
+ if(d('[data-invite]'))return access(gid,d('[data-invite]').dataset.invite,true);
+ if(d('[data-add]')){const who=$('add-who').value;r=await api.add_member(gid,who,$('add-role').value);if(!r.ok)return toast(r.error);await people(gid);return access(gid,who,false)}
+ if(d('[data-rmm]')){const who=d('[data-rmm]').dataset.rmm,rr=document.querySelector(`[data-rr="${CSS.escape(who)}"]`).checked;
+  r=await api.remove_member(gid,who,rr);if(!r.ok)return toast(r.error);
+  const gone=r.result.filter(x=>x.removed).map(x=>x.repo),kept=r.result.filter(x=>!x.removed).map(x=>x.repo);
+  toast(`${who} removed.`+(gone.length?` Access taken back: ${gone.join(', ')}.`:rr?'':' Their repository access is unchanged.')+(kept.length?` Could not take back: ${kept.join(', ')}.`:''));return people(gid)}
+ if(d('[data-inv]')){r=await api.invite($('inv-email').value);if(!r.ok)return toast(r.error);
+  $('inv-out').innerHTML=`Code (one use, ${r.result.hours} hours): <code>${esc(r.result.code)}</code>. They pick Join a team in the Kiln app. Once they join, add them here.`;return}
+ if(d('[data-sec]')){const name=$('sec').value.trim(),rest=sections.map(s=>({...s,groups:s.groups.filter(x=>x!==gid)}));
+  if(name){const s=rest.find(x=>x.name===name);s?s.groups.push(gid):rest.push({name,groups:[gid]})}
+  r=await api.save_sections(rest.filter(s=>s.groups.length));if(!r.ok)return toast(r.error);sections=r.result;draw();toast('Saved.')}}
 function wants(m){// a message from Kiln that asks something of this person: a question, a proposal to approve, or their name
  return m.author==='kiln'&&m.kind!=='step'&&(/\?\s*$/.test(m.text)||/@kiln go/.test(m.text)||(me&&m.text.includes(me)))}
-async function poll(){const ms=await api.since(cursor);if(!ms.length)return;cursor=ms[ms.length-1].seq;
+async function loop(){try{if(team&&Date.now()-groupsAt>15e3){await loadGroups();draw()}await poll()}catch(e){}setTimeout(loop,team?50:1000)}
+async function poll(){const ms=await api.since(cursor,team);if(!ms.length)return;cursor=ms[ms.length-1].seq;
  for(const m of ms){if(m.thread!==thread)unread.add(m.thread);if(m.kind==='notice'&&newer(tagOf(m)))pendingUpdate=tagOf(m);
   if(!document.hasFocus()&&(wants(m)||m.kind==='notice'&&newer(tagOf(m))))api.notify('Kiln',m.text.replace(/^\[[^\]]+\]\s*/,'').slice(0,180))}
  await load();draw()}
@@ -221,20 +302,25 @@ async function update(b){b.disabled=true;const was=b.textContent;b.textContent='
   if(j.code===0){b.textContent='Reopening Kiln';api.relaunch()}else{b.disabled=false;b.textContent=was;toast('The update failed. Kiln is unchanged.')}},1500)}
 $('f').onsubmit=async e=>{e.preventDefault();const text=$('t').value.trim();if(!text&&!files.length)return;if(!thread)thread=newId();
  const sent=files;$('t').value='';files=[];chips();
- const r=await api.send(thread,text,draft,sent);if(!r.ok){$('t').value=text;files=sent;chips();return toast(r.error)}await load();draw()};
+ const r=await api.send(thread,text,draft,sent,draftGroup);if(!r.ok){$('t').value=text;files=sent;chips();return toast(r.error)}await load();draw()};
 $('attach').onclick=async()=>{const paths=await api.pick_files();if(!paths||!paths.length)return;if(!thread)thread=newId();
  const r=await api.attach(thread,paths);if(!r.ok)return toast(r.error);files=files.concat(r.files.map(f=>f.name));chips();$('t').focus()};
 $('t').onkeydown=e=>{if(e.key=='Enter'&&!e.shiftKey){e.preventDefault();$('f').requestSubmit()}};
 $('t').oninput=e=>{e.target.style.height='auto';e.target.style.height=Math.min(e.target.scrollHeight,180)+'px'};
-$('new').onclick=()=>show('',draft||(projects[0]||{}).name||'');
+$('new').onclick=()=>show('',draft||(projects[0]||{}).name||'',draftGroup);
+$('panel').addEventListener('click',panelClick);
 document.addEventListener('click',e=>{const u=e.target.closest('[data-u]');if(u){e.preventDefault();api.open_url(u.dataset.u)}
  const t=e.target.closest('[data-t]');if(t)show(t.dataset.t);
  const np=e.target.closest('[data-np]');if(np)show('',np.dataset.np);
+ const ng=e.target.closest('[data-ng]');if(ng)show('','',ng.dataset.ng);
+ const pp=e.target.closest('[data-pp]');if(pp)people(pp.dataset.pp);
+ if(e.target.closest('[data-newgroup]'))newGroup();
  const rm=e.target.closest('[data-rm]');if(rm){files.splice(+rm.dataset.rm,1);chips()}
  const a=e.target.closest('[data-act]');if(a)a.dataset.act==='settings'?api.settings():update(a)});
-window.addEventListener('pywebviewready',async()=>{api=window.pywebview.api;const who=await api.me();me=who.login;version=who.version;
+window.addEventListener('pywebviewready',async()=>{api=window.pywebview.api;const who=await api.me();me=who.login;version=who.version;team=who.team;
+ if(team){await loadGroups();document.querySelector('aside header').firstChild.textContent='Team';$('t').placeholder='Message the team. @kiln asks Kiln to fix or build something'}
  projects=(await api.projects())||[];$('attach').hidden=!(who.files&&window.__TAURI__);// attaching needs the app's file dialog
  draft=(projects[0]||{}).name||'';
  const all=await api.since(0);cursor=all.length?all[all.length-1].seq:0;for(const m of all)if(m.kind==='notice'&&newer(tagOf(m)))pendingUpdate=tagOf(m);
- const ts=await api.threads();await show(ts.length?ts[0].id:'');setInterval(poll,1000);checkUpdate();setInterval(checkUpdate,30*60e3)});
+ const ts=await api.threads();await show(ts.length?ts[0].id:'',undefined,ts.length?ts[0].group:'');loop();checkUpdate();setInterval(checkUpdate,30*60e3)});
 </script></body></html>

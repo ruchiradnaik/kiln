@@ -1,4 +1,4 @@
-"""Chat platform by config: `chat_platform = "gchat" | "slack" | "teams" | "local"` and a table of the same name in kiln.toml. Everything else in the
+"""Chat platform by config: `chat_platform = "gchat" | "slack" | "teams" | "local" | "kiln"` and a table of the same name in kiln.toml. Everything else in the
 factory talks to the `Platform` this returns. Secrets come from the environment (saved by the setup UI), never from the toml."""
 
 from __future__ import annotations
@@ -7,16 +7,17 @@ import json
 import os
 from pathlib import Path
 
-from . import config, gchat, local, onboard, signin, slack, teams
+from . import config, gchat, hub, local, onboard, signin, slack, teams
 from .chat import Platform
 
-PATHS = {"gchat": "/chat", "slack": "/slack/events", "teams": "/api/messages", "local": ""}
+PATHS = {"gchat": "/chat", "slack": "/slack/events", "teams": "/api/messages", "local": "", "kiln": "/c/"}
 # the secrets each platform needs, by environment variable name (gchat's webhook variables are named in [gchat.webhooks])
 SECRETS = {
     "gchat": (),
     "slack": ("FACTORY_SLACK_SIGNING_SECRET", "FACTORY_SLACK_BOT_TOKEN"),
     "teams": ("FACTORY_TEAMS_APP_PASSWORD",),
     "local": (),
+    "kiln": (),
 }
 
 
@@ -81,6 +82,12 @@ def build(cfg: config.Config, env=None) -> Platform:
         adapter = local.LocalAdapter(local.store(cfg.state_dir))
         http = None  # nothing listens: the Kiln app and `kiln serve` share the chat tables (local.py)
         sched = lambda n: f"local/sched-{n}"  # noqa: E731
+    elif name == "kiln":  # the shared hub (hub.py): its chat API is served by `kiln serve` next to the platform loop
+        local.person(cfg)  # the operator
+        port = int(c.get("port", 8090))
+        adapter = hub.HubAdapter(hub.store(cfg))
+        http = None
+        sched = lambda n: f"kiln/sched-{n}"  # noqa: E731
     else:
         raise config.ConfigError(f"chat_platform {name!r} is not one of {sorted(PATHS)}")
     return Platform(name, PATHS[name], adapter, http, sched, port, host, get)

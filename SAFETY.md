@@ -32,5 +32,11 @@ instruction the model usually follows, not an enforcement, so none of these rest
 - **A chat answer cannot lift a hard stop.** An answer to a question starts a new task from the original request plus the answer; triage and the
   gate run again from scratch, and escalations from the gate are not resumable by chat at all.
 - **Requests to the chat endpoint are verified** before anything is read: Google Chat and Teams by RS256 JWT (signature, issuer, audience, expiry), Slack by HMAC signature with a five-minute window.
+  The Kiln hub (`chat_platform = "kiln"`, `hub.py`) by a per-person token, kept only as its sha256, revoked at once by `kiln team remove`;
+  the author of a message is the token's person, never the request's; plain HTTP is refused off the hub's own machine; each token is
+  rate-limited. A person sees a group's threads only from when an owner added them.
+- **Repository access goes to GitHub only on an owner's press** (*Invite to repositories*): `push`, never maintain or admin, with the hub
+  operator's own `gh`. Removing someone takes back only what Kiln itself invited them to, and only when the owner asks. Every invite,
+  join, add, repository invitation and removal is an audit event naming who did it (`team.py`).
 - **Setup is a desktop window, not a web page**: `kiln setup` runs no server and opens no port, so credentials are never typed into a
   browser page and no other process or site can reach the setup.

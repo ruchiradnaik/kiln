@@ -76,7 +76,7 @@ class AppBridge:
     # ---- calls
     def boot(self) -> dict:
         """What the shell asks first: is this the chat app (set up with This computer), and, if so, start Kiln and open the chat."""
-        chat_first = self.api.cfg_path.exists() and self.api.local_chat() is not None
+        chat_first = self.api.local_chat() is not None
         if chat_first:
             self.bridge.start()
         return {"chat_first": chat_first}

@@ -1,6 +1,6 @@
 [package]
 name = "kiln"
-version = "1.5.3"
+version = "1.6.0"
 edition = "2021"
 description = "The Kiln desktop app: windows, tray and Dock around the Python engine"
 

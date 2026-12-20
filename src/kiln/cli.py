@@ -63,6 +63,13 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("tasks", help="list tasks and their state")
     sub.add_parser("metrics", help="merged without human edits, rework rounds, time to PR, escalation rate, cost")
     sub.add_parser("audit-verify", help="check the audit log's hash chain")
+    tm = sub.add_parser("team", help="on the hub (chat_platform = kiln): invite people to the team chat, or remove them")
+    tsub = tm.add_subparsers(dest="team_cmd", required=True)
+    ti = tsub.add_parser("invite", help="print a one-time code, valid a day, for this person's Kiln app (Join a team)")
+    ti.add_argument("email")
+    ti.add_argument("--trigger", action="store_true", help="they may start work, as if listed in triggerers")
+    tr = tsub.add_parser("remove", help="revoke this person's token at once and take them out of every group")
+    tr.add_argument("login")
     g = sub.add_parser("gate", help="what the escalation rules say about these files")
     g.add_argument("files", nargs="+")
     a = p.parse_args(argv)
@@ -176,6 +183,23 @@ def main(argv: list[str] | None = None) -> int:
             persona.refresh(engine.sandboxed_runner("persona", cfg), a.person, cfg.state_dir, str(cfg.repo)).prompt()
             or "(nothing to go on yet)"
         )
+        return 0
+    if a.cmd == "team":
+        from . import hub
+
+        if cfg.chat_platform != "kiln":
+            print('kiln team runs on the hub: set chat_platform = "kiln" in kiln.toml', file=sys.stderr)
+            return 2
+        t = hub.team(cfg, audit)
+        if a.team_cmd == "invite":
+            code = t.invite(a.email, a.trigger)
+            print(f"Invite code for {a.email} (one use, valid 24 hours): {code}")
+            print("In the Kiln app they pick Join a team and enter the hub's https address and this code.")
+            return 0
+        if not t.remove(a.login):
+            print(f"{a.login} is not on this hub", file=sys.stderr)
+            return 1
+        print(f"{a.login} removed: their token no longer works. Their repository access is unchanged.")
         return 0
     if a.cmd == "gate":
         d = Gate(cfg.extra_protected).evaluate(a.files)

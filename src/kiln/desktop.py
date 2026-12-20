@@ -18,7 +18,7 @@ import threading
 import tomllib
 from pathlib import Path
 
-from . import __version__, chatwin, config, hostagent, local, onboard, signin, slack, updates, wizard
+from . import __version__, chatwin, config, hostagent, hub, local, onboard, signin, slack, updates, wizard
 from .sandbox import runner
 
 TOKEN_RE = re.compile(r"sk-ant-oat01-[A-Za-z0-9_\-]+")
@@ -353,12 +353,37 @@ class Api:
         return {"ok": True}
 
     def local_chat(self):
-        """(the chat tables, the person who chats here) when the saved config uses This computer (`chat_platform = "local"`), else None."""
+        """(the chat, the person who chats here) when the Kiln app is the chat, else None: This computer (`chat_platform = "local"`,
+        the chat tables), the hub on this machine (`"kiln"`, its API over loopback), or a team this person joined (its hub)."""
         try:
             cfg = config.load(self.cfg_path)
-            return (local.store(cfg.state_dir), local.person(cfg)) if cfg.chat_platform == "local" else None
         except (config.ConfigError, OSError):
-            return None
+            cfg = None
+        try:
+            if cfg and cfg.chat_platform == "local":
+                return local.store(cfg.state_dir), local.person(cfg)
+            if cfg and cfg.chat_platform == "kiln":
+                return hub.HubClient(*hub.operator_token(cfg, env=self.env)), local.person(cfg)
+            signin.load(self.state_dir, self.env)
+            if self.env.get(hub.TOKEN_ENV) and self.env.get(hub.URL_ENV):
+                return hub.HubClient(self.env[hub.URL_ENV], self.env[hub.TOKEN_ENV]), self.env.get(hub.LOGIN_ENV, "")
+        except (config.ConfigError, OSError, ValueError):
+            pass
+        return None
+
+    def join_team(self, b: dict) -> dict:
+        """Join a team (PLAN_TEAM_CHAT.md C1): spend the operator's invite code at the hub for this person's token, saved in the secrets
+        file (0600). Who they are on GitHub is read from their own `gh` sign-in, never typed, so a repo invitation cannot go astray."""
+        url = hub.check_url(b.get("url", ""))
+        p = self.execute(["gh", "api", "user", "--jq", ".login"], capture_output=True, text=True, check=False, timeout=30)
+        github = (p.stdout or "").strip()
+        if p.returncode != 0 or not github:
+            return {"ok": False, "error": "Sign GitHub in first (gh auth login), then join."}
+        login, token = hub.join(url, str(b.get("code", "")), github)
+        for name, value in ((hub.URL_ENV, url), (hub.TOKEN_ENV, token), (hub.LOGIN_ENV, login)):
+            signin.save(self.state_dir, name, value)
+            self.env[name] = value
+        return {"ok": True, "login": login}
 
     # ---- updates (updates.py)
     def update_check(self, _=None) -> dict:
@@ -514,7 +539,22 @@ class Bridge:
                        bool(b.get("codex")), bool(b.get("retro")), str(b.get("twin", "")), dict(b.get("models") or {}))  # fmt: skip
         return self._api.save(body)
 
+    def join_team(self, url: str, code: str) -> dict:
+        r = self._api.join_team({"url": url, "code": code})
+        if r.get("ok"):
+            self._open_chat()
+            if self._chat is not None and self._window:
+                self._window.hide()
+        return r
+
     def start(self) -> dict:
+        if (
+            not self._api.cfg_path.exists() and self._api.local_chat() is not None
+        ):  # joined a team: the hub answers, nothing runs here
+            self._open_chat()
+            if self._chat is not None and self._window:
+                self._window.hide()
+            return {"ok": True}
         r = self._api.start()
         if r.get("ok"):
             self._open_chat()
@@ -536,7 +576,7 @@ class Bridge:
 
     def open_chat(self) -> dict:
         if self._api.local_chat() is None:
-            return {"ok": False, "error": "Chat here is for the This computer option; your chat is in your chat app."}
+            return {"ok": False, "error": "Chat here is for This computer or a Kiln team; your chat is in your chat app."}
         self._open_chat()
         return {"ok": True}
 
@@ -550,7 +590,10 @@ class Bridge:
             return
         if webview is None:
             import webview
-        projects = [{"name": n, "description": r.description} for n, r in config.load(self._api.cfg_path).registry().items()]
+        try:
+            projects = [{"name": n, "description": r.description} for n, r in config.load(self._api.cfg_path).registry().items()]
+        except config.ConfigError:  # joined a team with no repositories of their own here
+            projects = []
         self._chat = webview.create_window("Kiln", html=page("chat.html"), js_api=chatwin.ChatBridge(self, *here, projects=projects), width=1080, height=780,
                                            min_size=(560, 420), background_color="#0B191B", text_select=True)  # fmt: skip
         self._chat.events.closed += self._chat_closed
@@ -613,7 +656,7 @@ def run(cfg_path: str) -> int:
     bridge = Bridge(api)
     # Set up with This computer, Kiln is the chat app: it starts Kiln and opens the chat, and setup waits hidden as Settings.
     # After an update it starts again if it was running.
-    chat_first = api.cfg_path.exists() and api.local_chat() is not None
+    chat_first = api.local_chat() is not None
     again = os.environ.pop(START_ENV, "") or chat_first
     bridge._window = webview.create_window("Kiln settings" if chat_first else "Kiln setup", html=page(), js_api=bridge, width=1180,
                                            height=800, min_size=(960, 660), background_color="#0B191B", hidden=chat_first)  # fmt: skip

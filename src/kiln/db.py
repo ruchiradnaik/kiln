@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
+import time
 from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
@@ -28,9 +29,17 @@ SCHEMA = (
     "CREATE TABLE IF NOT EXISTS features (id TEXT PRIMARY KEY, body TEXT)",
     "CREATE TABLE IF NOT EXISTS messages (seq INTEGER PRIMARY KEY, feature TEXT, recipient TEXT, body TEXT, seen INTEGER)",
     "CREATE TABLE IF NOT EXISTS versions (feature TEXT, path TEXT, seq INTEGER, hash TEXT)",
-    "CREATE TABLE IF NOT EXISTS chat_threads (id TEXT PRIMARY KEY, title TEXT, created REAL, last REAL, project TEXT)",
+    "CREATE TABLE IF NOT EXISTS chat_threads (id TEXT PRIMARY KEY, title TEXT, created REAL, last REAL, project TEXT, grp TEXT)",
     "CREATE TABLE IF NOT EXISTS chat_messages (seq INTEGER PRIMARY KEY, thread TEXT, author TEXT, kind TEXT, text TEXT, at REAL)",
+    # the hub's people (team.py, PLAN_TEAM_CHAT.md C1): tokens and invite codes are stored as sha256, never as themselves
+    "CREATE TABLE IF NOT EXISTS chat_people (login TEXT PRIMARY KEY, github TEXT, token TEXT, joined REAL, since INTEGER, revoked INTEGER, trig INTEGER)",
+    "CREATE TABLE IF NOT EXISTS chat_invites (code TEXT PRIMARY KEY, email TEXT, trig INTEGER, expires REAL, used INTEGER, by_login TEXT)",
+    "CREATE TABLE IF NOT EXISTS chat_groups (id TEXT PRIMARY KEY, name TEXT, repos TEXT)",
+    "CREATE TABLE IF NOT EXISTS chat_members (grp TEXT, login TEXT, github TEXT, role TEXT, since INTEGER)",
+    "CREATE TABLE IF NOT EXISTS chat_repo_invites (grp TEXT, login TEXT, repo TEXT, state TEXT, invitation TEXT)",
+    "CREATE TABLE IF NOT EXISTS chat_sections (login TEXT PRIMARY KEY, body TEXT)",
 )
+TABLES = ", ".join(s.split()[5] for s in SCHEMA)
 
 
 class Db:
@@ -70,9 +79,7 @@ class Db:
         cur.execute("BEGIN" if self.pg else "BEGIN IMMEDIATE")
         try:
             if self.pg:
-                cur.execute(
-                    "LOCK TABLE jobs, claims, tasks, audit, counters, features, messages, versions, chat_threads, chat_messages IN EXCLUSIVE MODE"
-                )
+                cur.execute(f"LOCK TABLE {TABLES} IN EXCLUSIVE MODE")
             yield C()
             cur.execute("COMMIT")
         except BaseException:
@@ -184,25 +191,48 @@ class SqlTasks(TaskStore):
 class SqlChat:
     """The Kiln app's chat (PLAN_TEAM_CHAT.md): threads and messages, append-only, in order. On this machine the app writes a person's
     messages and `kiln serve` writes Kiln's, both to one SQLite file; on the hub (C1) the same tables are in Postgres. `author` is a
-    person's login or `kiln`; `kind` is `text`, or `notice` for a release."""
+    person's login or `kiln`; `kind` is `text`, or `notice` for a release. A thread on the hub may belong to a group (`grp`, team.py)."""
 
     def __init__(self, db: Db, clock):
-        self.db, self.clock = db, clock
-        with db.tx() as c:  # chat.db files from 1.3-1.5 have no project column
-            cols = [r[1] for r in c.execute("PRAGMA table_info(chat_threads)").fetchall()] if not db.pg else ["project"]
-            if "project" not in cols:
-                c.execute("ALTER TABLE chat_threads ADD COLUMN project TEXT")
+        self.db, self.clock, self.changed = db, clock, threading.Condition()
+        with db.tx() as c:  # chat.db files from 1.3-1.5 have no project column, from 1.5 no grp column
+            if db.pg:
+                for col in ("project", "grp"):
+                    c.execute(f"ALTER TABLE chat_threads ADD COLUMN IF NOT EXISTS {col} TEXT")
+            else:
+                cols = [r[1] for r in c.execute("PRAGMA table_info(chat_threads)").fetchall()]
+                for col in ("project", "grp"):
+                    if col not in cols:
+                        c.execute(f"ALTER TABLE chat_threads ADD COLUMN {col} TEXT")
 
-    def post(self, thread: str, author: str, text: str, kind: str = "text", project: str = "") -> int:
+    def post(self, thread: str, author: str, text: str, kind: str = "text", project: str = "", group: str = "") -> int:
         now = self.clock()
         with self.db.tx() as c:
             seq = self.db.next(c, "chat")
             if c.execute("SELECT 1 FROM chat_threads WHERE id = ?", (thread,)).fetchone():
                 c.execute("UPDATE chat_threads SET last = ? WHERE id = ?", (now, thread))
             else:
-                c.execute("INSERT INTO chat_threads VALUES (?, ?, ?, ?, ?)", (thread, text[:80], now, now, project))
+                c.execute("INSERT INTO chat_threads (id, title, created, last, project, grp) VALUES (?, ?, ?, ?, ?, ?)",
+                          (thread, text[:80], now, now, project, group))  # fmt: skip
             c.execute("INSERT INTO chat_messages VALUES (?, ?, ?, ?, ?, ?)", (seq, thread, author, kind, text, now))
+        with self.changed:
+            self.changed.notify_all()
         return seq
+
+    def wait(self, ready, timeout: float) -> list:
+        """`ready()` once it has something, or [] after `timeout` s: a long poll. A post in this process wakes it at once; a post from
+        another process (a second `kiln serve` on one Postgres) within half a second."""
+        end = time.monotonic() + timeout
+        while not (got := ready()) and (left := end - time.monotonic()) > 0:
+            with self.changed:
+                self.changed.wait(min(0.5, left))
+        return got
+
+    def top(self) -> int:
+        """The newest message's number: a person who joins now sees what comes after it."""
+        with self.db.tx() as c:
+            row = c.execute("SELECT value FROM counters WHERE name = 'chat'").fetchone()
+        return row[0] if row else 0
 
     def _rows(self, where: str, args: tuple) -> list[dict]:
         with self.db.tx() as c:
@@ -218,8 +248,16 @@ class SqlChat:
 
     def threads(self, limit: int = 50) -> list[dict]:
         with self.db.tx() as c:
-            rows = c.execute("SELECT id, title, last, project FROM chat_threads ORDER BY last DESC LIMIT ?", (limit,)).fetchall()
-        return [{"id": i, "title": t, "last": last, "project": p or ""} for i, t, last, p in rows]
+            rows = c.execute(
+                "SELECT id, title, last, project, grp FROM chat_threads ORDER BY last DESC LIMIT ?", (limit,)
+            ).fetchall()
+        return [{"id": i, "title": t, "last": last, "project": p or "", "group": g or ""} for i, t, last, p, g in rows]
+
+    def group_of(self, thread: str) -> str | None:
+        """The thread's group ("" for none), or None when there is no such thread yet."""
+        with self.db.tx() as c:
+            row = c.execute("SELECT grp FROM chat_threads WHERE id = ?", (thread,)).fetchone()
+        return (row[0] or "") if row else None
 
     def file(self, thread: str, project: str) -> None:
         """File a thread with no project under one: a thread from before projects, or one Kiln found the repo for."""

@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.6.0 (2026-12-20)
+
+- **A shared team chat in the Kiln app** (PLAN_TEAM_CHAT.md C1, `chat_platform = "kiln"`): the hub's `kiln serve` keeps the team's
+  threads in SQL (SQLite, or Postgres with `[kiln] db_url`), reads them as its chat platform, and serves them at `/c/` to each person's
+  Kiln app. A teammate's message shows within a second (long polls, no websockets). Tokens are per person, stored hashed, rate-limited;
+  plain HTTP is refused off the hub's machine.
+- **Invites**: `kiln team invite <email> [--trigger]` prints a one-time code valid a day; `kiln team remove <login>` revokes at once.
+  The Kiln app's *Join a team* (under *Machine check*) takes the hub's address and the code; the person's login is read from their own
+  `gh api user`.
+- **Groups, sections and people**: a group is a project (repositories, people, threads); only its owners add and remove people, and a
+  member sees its threads from when they were added. Sections are each person's own sidebar folders. A group's *people* panel adds
+  someone who joined or invites someone new; *Invite to repositories* asks GitHub for `push` per repo with the operator's sign-in, and
+  shows Invited, Has access or Needs an admin. Removing someone keeps their repository access unless *Remove from repositories* is
+  ticked, and then only for repos Kiln invited them to. Every change is an audit event naming who made it.
+- This computer (`chat_platform = "local"`) is unchanged.
+
 ## 1.5.3 (2026-12-20)
 
 1.5.2 was a version bump only; 1.5.3 carries everything below.

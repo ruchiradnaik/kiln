@@ -116,6 +116,34 @@ On macOS use a launchd agent with the same command. `kiln doctor` checks the rep
 - **Team:** list every person who may start work in `triggerers`. Each developer decides for themselves whether to have a twin
   (`@kiln twin on` / `off`; never on by default). Add a `CODEOWNERS` file so twins know who owns what. Several repos go in
   `[repos.<name>]`: a request names one, or Kiln asks.
+- **A team with no chat app: the Kiln hub.** One machine runs the hub, and everyone chats in their own Kiln app. On the hub, in
+  `kiln.toml`:
+
+  ```toml
+  chat_platform = "kiln"
+  triggerers = ["your-github-login"]
+
+  [kiln]
+  user = "your-github-login"   # the hub's operator
+  port = 8090                  # the chat API listens on 127.0.0.1 only
+  # db_url = "postgresql://..." # optional; else <state_dir>/chat.db (SQLite)
+  ```
+
+  Give it an HTTPS address teammates can reach: a Cloudflare tunnel (`FACTORY_TUNNEL_TOKEN`, hostname -> `http://localhost:8090`) or an
+  HTTPS proxy. The hub refuses plain HTTP from anywhere but its own machine. Then, on the hub:
+
+  ```bash
+  kiln team invite ana@example.com            # prints a one-time code, valid 24 hours
+  kiln team invite ben@example.com --trigger  # Ben may also start work
+  kiln team remove ben                        # his token stops working at once
+  ```
+
+  Ana signs GitHub in on her machine (`gh auth login`), opens the Kiln app, and under *Machine check* opens *Join a team*: the hub's
+  address and the code. Her token is saved in her secrets file (0600); her login is her GitHub login, read from her own `gh`. In the chat
+  window, *+ new group* makes a group (a project: its repositories, people and threads) with you as owner. A group's *people* panel adds
+  someone who joined, invites someone new, and, only when you press *Invite to repositories*, asks GitHub to invite them with push access
+  (the operator must be an admin of the repo; otherwise it says *Needs an admin* with the link). Removing someone keeps their repository
+  access unless you tick *Remove from repositories*, and then only for what Kiln invited them to.
 
 ## 6. When something is wrong
 
