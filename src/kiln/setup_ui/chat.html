@@ -52,11 +52,17 @@ nav button span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis
 nav button:hover{background:var(--panel-2)}
 nav button[aria-current=true]{background:rgba(94,255,136,.07);box-shadow:inset 2px 0 0 var(--mint)}
 nav button i{width:6px;height:6px;background:var(--mint);flex:none}
+nav .proj-h{display:flex;align-items:center;justify-content:space-between;padding:16px 10px 6px;font:11px/1 var(--mono);letter-spacing:.08em;
+  text-transform:uppercase;color:var(--mut)}
+nav .proj-h:first-child{padding-top:4px}
+nav .proj-h button{all:unset;width:auto;padding:4px 6px;border-radius:5px;cursor:pointer;color:var(--dim);font:14px/1 var(--mono)}
+nav .proj-h button:hover{color:var(--mint);background:rgba(94,255,136,.07)}
+nav .none{padding:4px 10px 6px;font-size:13px;color:var(--dim)}
 nav button:focus-visible{outline:1.5px solid var(--mint);outline-offset:-2px}
 
 /* the thread */
 main{position:relative;display:flex;flex-direction:column;min-height:0}
-#log{flex:1;overflow:auto;padding:40px 56px 150px;display:flex;flex-direction:column;gap:18px;user-select:text}
+#log{flex:1;overflow:auto;padding:40px 56px 210px;display:flex;flex-direction:column;gap:18px;user-select:text}
 .intro{margin:auto 0;max-width:52ch}
 .count{font:12px/1 var(--pixel);color:var(--mint);letter-spacing:.06em;margin-bottom:22px}.count span{color:var(--dim)}
 h1{font:300 46px/1.04 var(--sans);letter-spacing:-.035em;color:var(--mint);margin-bottom:20px}
@@ -95,15 +101,24 @@ h1{font:300 46px/1.04 var(--sans);letter-spacing:-.035em;color:var(--mint);margi
   text-transform:uppercase;background:rgba(94,255,136,.12);color:var(--mint)}
 .chip::before{content:"";width:6px;height:6px;background:currentColor}
 
-/* composer: the floating bar of the setup window */
-.bar{position:absolute;left:40px;right:40px;bottom:22px;z-index:5;display:flex;align-items:flex-end;gap:10px;padding:8px;
+/* composer: the floating bar of the setup window, as a card: the message on top, its tools under it */
+.bar{position:absolute;left:40px;right:40px;bottom:36px;z-index:5;display:flex;flex-direction:column;gap:6px;padding:10px 10px 8px;
   border:1px solid var(--line-hi);border-radius:14px;background:rgba(11,25,27,.9);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
   box-shadow:0 12px 40px rgba(0,0,0,.45),0 2px 6px rgba(0,0,0,.3)}
-textarea{flex:1;resize:none;font:14px/1.5 var(--mono);color:var(--ink);background:transparent;border:0;padding:9px 10px;max-height:180px}
+textarea{resize:none;font:14px/1.5 var(--mono);color:var(--ink);background:transparent;border:0;padding:6px 8px;min-height:44px;max-height:200px}
+.tools{display:flex;align-items:center;gap:8px}.tools .gap{flex:1}
+.tool{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 10px;border-radius:8px;cursor:pointer;
+  color:var(--mut);font:12px/1 var(--mono)}.tool:hover{color:var(--mint);background:rgba(94,255,136,.07)}
+.tool:focus-visible{outline:1.5px solid var(--mint);outline-offset:2px}
+.proj{font:12px/1 var(--mono);color:var(--mut);padding:0 6px}.proj b{color:var(--mint-soft);font-weight:500}
+.files{display:flex;flex-wrap:wrap;gap:6px;padding:0 6px}.files:empty{display:none}
+.file-chip{display:inline-flex;align-items:center;gap:8px;height:28px;padding:0 6px 0 10px;border:1px solid var(--line);border-radius:6px;
+  font:12px/1 var(--mono);color:var(--ink);background:var(--deep)}
+.file-chip button{all:unset;cursor:pointer;color:var(--dim);padding:2px 4px}.file-chip button:hover{color:var(--ink)}
 textarea::placeholder{color:var(--dim);opacity:1}textarea:focus{outline:none}
 .send{all:unset;display:grid;place-items:center;width:40px;height:40px;border-radius:10px;background:var(--mint);color:var(--on-mint);cursor:pointer;flex:none}
 .send svg{width:18px;height:18px;stroke-width:2}.send:hover{filter:brightness(1.08)}.send:focus-visible{outline:1.5px solid var(--mint);outline-offset:3px}
-.toast{position:absolute;left:50%;bottom:96px;transform:translateX(-50%);z-index:6;padding:10px 14px;border-radius:8px;font-size:14px;
+.toast{position:absolute;left:50%;bottom:170px;transform:translateX(-50%);z-index:6;padding:10px 14px;border-radius:8px;font-size:14px;
   background:rgba(11,38,30,.94);color:var(--mint);border:1px solid var(--line-hi)}
 .toast:empty{display:none}
 @media (max-width:760px){.app{grid-template-columns:1fr}aside{display:none}#log{padding:28px 22px 150px}.bar{left:14px;right:14px}}
@@ -111,25 +126,31 @@ textarea::placeholder{color:var(--dim);opacity:1}textarea:focus{outline:none}
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
  <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 2.5v11M2.5 8h11"/></symbol>
  <symbol id="i-arrow" viewBox="0 0 16 16"><path d="M3 8h10M9 4l4 4-4 4"/></symbol>
+ <symbol id="i-clip" viewBox="0 0 16 16"><path d="M10.5 4.5 5.8 9.2a1.4 1.4 0 0 0 2 2l5-5a2.8 2.8 0 0 0-4-4l-5 5a4.2 4.2 0 0 0 6 6l4.2-4.2"/></symbol>
  <symbol id="i-mark" viewBox="0 0 32 32"><path d="M5.5 25.5v-9.5a10.5 10.5 0 0 1 21 0v9.5zM20.5 6.5V3.5h3.2v5.4M11.5 25.5v-4.5a4.5 4.5 0 0 1 9 0v4.5"/><path d="M16 25.2c-1.5-.4-2.3-1.7-1.6-3.1.3.7.8.9 1.1.5.1-1.1.7-1.9 1.4-2.4-.1 1.2 1.3 2 .9 3.4-.2.8-.9 1.4-1.8 1.6z" fill="currentColor" stroke="none"/></symbol>
 </svg>
 <div class="strip"><span class="mark"><svg class="i"><use href="#i-mark"/></svg>KILN</span><span class="file" id="file">chat.thread</span><div class="gap"></div>
- <button class="upd" id="upd" hidden onclick="update(this)"></button>
- <button type="button" onclick="api.settings()" title="Repositories, people, sign-ins and chat">settings</button></div>
+ <button class="upd" id="upd" hidden data-act="update"></button>
+ <button type="button" data-act="settings" title="Repositories, people, sign-ins and chat">settings</button></div>
 <div class="app">
- <aside><header>Threads<button class="btn" id="new" type="button"><svg class="i"><use href="#i-plus"/></svg>New</button></header>
+ <aside><header>Projects<button class="btn" id="new" type="button"><svg class="i"><use href="#i-plus"/></svg>New</button></header>
   <nav id="threads" aria-label="Threads"></nav></aside>
  <main>
   <div id="log" role="log" aria-live="polite"></div>
   <div class="toast" id="toast" role="status"></div>
   <form class="bar" id="f"><label for="t" hidden>Message to Kiln</label>
-   <textarea id="t" rows="1" placeholder="Ask Kiln to fix or build something" aria-describedby="keys"></textarea>
+   <div class="files" id="files"></div>
+   <textarea id="t" rows="2" placeholder="Ask Kiln to fix or build something" aria-describedby="keys"></textarea>
    <span id="keys" hidden>Enter sends, Shift+Enter starts a new line.</span>
-   <button class="send" aria-label="Send" title="Send (Enter). Shift+Enter starts a new line."><svg class="i"><use href="#i-arrow"/></svg></button></form>
+   <div class="tools">
+    <button type="button" class="tool" id="attach" hidden title="Attach files: Kiln reads them from /uploads"><svg class="i"><use href="#i-clip"/></svg>Attach</button>
+    <span class="proj" id="proj"></span><span class="gap"></span>
+    <button class="send" aria-label="Send" title="Send (Enter). Shift+Enter starts a new line."><svg class="i"><use href="#i-arrow"/></svg></button>
+   </div></form>
  </main>
 </div>
 <script>
-const $=id=>document.getElementById(id);let api=null,me='',version='0',thread='',shown=0,rows=[],cursor=0,unread=new Set(),pendingUpdate=null;
+const $=id=>document.getElementById(id);let api=null,me='',version='0',thread='',shown=0,rows=[],projects=[],draft='',files=[],cursor=0,unread=new Set(),pendingUpdate=null;
 const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const newId=()=>String(Date.now());
 const parts=v=>(v.match(/\d+/g)||[]).slice(0,3).map(Number);
@@ -158,7 +179,7 @@ function msg(m,trace=''){const mine=m.author!=='kiln',pr=!mine&&PR.exec(m.text);
  let card='';
  if(pr)card=`<div class="card"><span class="chip">Pull request</span><b>#${pr[2]}<small>${esc(pr[1])}</small></b><button class="btn" data-u="${esc(pr[0])}">Open</button></div>`;
  if(m.kind==='notice'&&newer(tagOf(m))){const v=tagOf(m);pendingUpdate=v;
-  card=`<div class="card"><span class="chip">Update</span><b>Kiln ${esc(v)}<small>Installs it, then reopens Kiln.</small></b><button class="btn mint" onclick="update(this)">Update now</button></div>`}
+  card=`<div class="card"><span class="chip">Update</span><b>Kiln ${esc(v)}<small>Installs it, then reopens Kiln.</small></b><button class="btn mint" data-act="update">Update now</button></div>`}
  return `<div class="m ${mine?'me':'kiln'}"><div class="who">${esc(who(m))}</div>${trace}<div class="tx">${mine?body(m.text):md(m.text)}</div>${card}</div>`}
 function render(){if(!thread||!rows.length){$('log').innerHTML=empty();return}
  let h='',steps=[];
@@ -169,11 +190,20 @@ function render(){if(!thread||!rows.length){$('log').innerHTML=empty();return}
  $('log').innerHTML=h;$('log').scrollTop=1e9}
 function empty(){return `<div class="intro"><p class="count">01 <span>/ chat</span></p><h1>Ask Kiln.</h1>
  <p class="lede">Plain words go to Claude Code in a sandbox, in your repository. Ask for a pull request when a change is ready: a person merging it is the only way code reaches <code>main</code>.</p></div>`}
-async function show(id){thread=id;shown=0;rows=[];unread.delete(id);$('log').innerHTML='';$('file').textContent=id?'chat.thread':'chat.new';await load();draw();$('t').focus()}
+async function show(id,project){thread=id;shown=0;rows=[];files=[];chips();unread.delete(id);if(project!==undefined)draft=project;
+ $('log').innerHTML='';$('file').textContent=id?'chat.thread':'chat.new';await load();draw();$('t').focus()}
+function chips(){$('files').innerHTML=files.map((f,i)=>`<span class="file-chip">${esc(f)}<button type="button" data-rm="${i}" aria-label="Remove ${esc(f)}">×</button></span>`).join('')}
 async function load(){if(!thread)return render();const ms=await api.messages(thread,shown);
  if(ms.length){rows=rows.concat(ms);shown=ms[ms.length-1].seq;render()}else if(!rows.length)render()}
-async function draw(){const ts=await api.threads();
- $('threads').innerHTML=ts.map(t=>`<button type="button" data-t="${esc(t.id)}" aria-current="${t.id===thread}"><span>${esc(t.title.replace(/^@kiln\s*/i,'')||'(new thread)')}</span>${unread.has(t.id)?'<i aria-label="unread"></i>':''}</button>`).join('');
+let threadList=[];
+async function draw(){const ts=threadList=await api.threads();
+ const item=t=>`<button type="button" data-t="${esc(t.id)}" aria-current="${t.id===thread}"><span>${esc(t.title.replace(/^@kiln\s*/i,'')||'(new thread)')}</span>${unread.has(t.id)?'<i aria-label="unread"></i>':''}</button>`;
+ const names=projects.map(p=>p.name),other=ts.filter(t=>!names.includes(t.project));// threads grouped under their project (a repo)
+ $('threads').innerHTML=projects.map(p=>{const mine=ts.filter(t=>t.project===p.name);
+  return `<div class="proj-h"><span title="${esc(p.description||'')}">${esc(p.name)}</span><button type="button" data-np="${esc(p.name)}" aria-label="New thread in ${esc(p.name)}">+</button></div>`+
+   (mine.length?mine.map(item).join(''):'<div class="none">No threads yet</div>')}).join('')+
+  (other.length?`<div class="proj-h"><span>${projects.length?'Other':'Threads'}</span></div>`+other.map(item).join(''):'');
+ const cur=ts.find(t=>t.id===thread),p=cur?cur.project:draft;$('proj').innerHTML=p?`in <b>${esc(p)}</b>`:'';
  const up=pendingUpdate;$('upd').hidden=!up;if(up)$('upd').textContent='Update to '+up}
 function wants(m){// a message from Kiln that asks something of this person: a question, a proposal to approve, or their name
  return m.author==='kiln'&&m.kind!=='step'&&(/\?\s*$/.test(m.text)||/@kiln go/.test(m.text)||(me&&m.text.includes(me)))}
@@ -185,14 +215,22 @@ async function update(b){b.disabled=true;const was=b.textContent;b.textContent='
  if(!r.ok){b.disabled=false;b.textContent=was;return toast(r.error)}if(r.closing)return;
  const t=setInterval(async()=>{const j=await api.update_job();if(!j||j.running)return;clearInterval(t);
   if(j.code===0){b.textContent='Reopening Kiln';api.relaunch()}else{b.disabled=false;b.textContent=was;toast('The update failed. Kiln is unchanged.')}},1500)}
-$('f').onsubmit=async e=>{e.preventDefault();const text=$('t').value.trim();if(!text)return;if(!thread)thread=newId();$('t').value='';
- const r=await api.send(thread,text);if(!r.ok){$('t').value=text;return toast(r.error)}await load();draw()};
+$('f').onsubmit=async e=>{e.preventDefault();const text=$('t').value.trim();if(!text&&!files.length)return;if(!thread)thread=newId();
+ const sent=files;$('t').value='';files=[];chips();
+ const r=await api.send(thread,text,draft,sent);if(!r.ok){$('t').value=text;files=sent;chips();return toast(r.error)}await load();draw()};
+$('attach').onclick=async()=>{const paths=await api.pick_files();if(!paths||!paths.length)return;if(!thread)thread=newId();
+ const r=await api.attach(thread,paths);if(!r.ok)return toast(r.error);files=files.concat(r.files.map(f=>f.name));chips();$('t').focus()};
 $('t').onkeydown=e=>{if(e.key=='Enter'&&!e.shiftKey){e.preventDefault();$('f').requestSubmit()}};
 $('t').oninput=e=>{e.target.style.height='auto';e.target.style.height=Math.min(e.target.scrollHeight,180)+'px'};
-$('new').onclick=()=>show('');
+$('new').onclick=()=>show('',draft||(projects[0]||{}).name||'');
 document.addEventListener('click',e=>{const u=e.target.closest('[data-u]');if(u){e.preventDefault();api.open_url(u.dataset.u)}
- const t=e.target.closest('[data-t]');if(t)show(t.dataset.t)});
-window.addEventListener('pywebviewready',async()=>{api=window.pywebview.api;({login:me,version}=await api.me());
+ const t=e.target.closest('[data-t]');if(t)show(t.dataset.t);
+ const np=e.target.closest('[data-np]');if(np)show('',np.dataset.np);
+ const rm=e.target.closest('[data-rm]');if(rm){files.splice(+rm.dataset.rm,1);chips()}
+ const a=e.target.closest('[data-act]');if(a)a.dataset.act==='settings'?api.settings():update(a)});
+window.addEventListener('pywebviewready',async()=>{api=window.pywebview.api;const who=await api.me();me=who.login;version=who.version;
+ projects=(await api.projects())||[];$('attach').hidden=!(who.files&&window.__TAURI__);// attaching needs the app's file dialog
+ draft=(projects[0]||{}).name||'';
  const all=await api.since(0);cursor=all.length?all[all.length-1].seq:0;for(const m of all)if(m.kind==='notice'&&newer(tagOf(m)))pendingUpdate=tagOf(m);
  const ts=await api.threads();await show(ts.length?ts[0].id:'');setInterval(poll,1000)});
 </script></body></html>

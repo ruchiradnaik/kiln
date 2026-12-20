@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import webbrowser
+from pathlib import Path
 
 from . import __version__, local
 
@@ -26,12 +27,37 @@ def notify(title: str, body: str, run=subprocess.Popen, which=shutil.which, plat
     return False
 
 
+MAX_FILE = 25 * 1024 * 1024  # bytes, per attached file
+MAX_FILES = 10  # per message
+
+
 class ChatBridge:
-    def __init__(self, bridge, chat, person: str, notify=notify, open_url=webbrowser.open):
+    def __init__(self, bridge, chat, person: str, notify=notify, open_url=webbrowser.open, projects=()):
         self._bridge, self._chat, self._person, self._notify, self._open = bridge, chat, person, notify, open_url
+        self._projects = list(projects)  # [{"name", "description"}]: the repos in kiln.toml, one project each
 
     def me(self) -> dict:
-        return {"login": self._person, "version": __version__}
+        return {"login": self._person, "version": __version__, "files": hasattr(self._chat, "state_dir")}
+
+    def projects(self) -> list[dict]:
+        return self._projects
+
+    def attach(self, thread: str, paths: list) -> dict:
+        """Copy files the person picked into the thread's attachments folder (mounted read-only at /uploads for Claude Code)."""
+        if not local.THREAD.match(str(thread)) or not hasattr(self._chat, "state_dir"):
+            return {"ok": False, "error": "Nothing to attach to."}
+        folder = self._chat.state_dir / "uploads" / str(thread)
+        got = []
+        for p in [Path(str(x)) for x in list(paths)[:MAX_FILES]]:
+            if not p.is_file():
+                continue
+            if p.stat().st_size > MAX_FILE:
+                return {"ok": False, "error": f"{p.name} is over {MAX_FILE // 1024 // 1024} MB."}
+            folder.mkdir(parents=True, exist_ok=True)
+            name = local.safe_name(p.name)
+            shutil.copyfile(p, folder / name)
+            got.append({"name": name, "size": p.stat().st_size})
+        return {"ok": True, "files": got}
 
     def threads(self) -> list[dict]:
         return self._chat.threads()
@@ -42,10 +68,17 @@ class ChatBridge:
     def since(self, after: int = 0) -> list[dict]:
         return self._chat.since(int(after))
 
-    def send(self, thread: str, text: str) -> dict:
-        if not local.THREAD.match(str(thread)) or not str(text).strip():
+    def send(self, thread: str, text: str, project: str = "", files: list | None = None) -> dict:
+        """`project`: the repo a new thread is filed under. `files`: names already attached with `attach`; the message says where
+        Claude Code finds them."""
+        names = [local.safe_name(str(f)) for f in (files or [])][:MAX_FILES]
+        text = str(text).strip()
+        if not local.THREAD.match(str(thread)) or not (text or names):
             return {"ok": False, "error": "Nothing to send."}
-        self._chat.post(thread, self._person, local.addressed(str(text)))
+        if names:
+            text = f"{text}\n\nAttached (in /uploads): {', '.join(names)}".strip()
+        known = {p["name"] for p in self._projects}
+        self._chat.post(thread, self._person, local.addressed(text), project=project if project in known else "")
         return {"ok": True}
 
     def open_url(self, url: str) -> dict:

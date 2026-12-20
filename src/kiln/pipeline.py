@@ -419,13 +419,14 @@ class Pipeline:
             self.d.store.transition(task, State.CLAIMED, FACTORY, branch=task.branch)
         return task
 
-    def chat(self, task: Task, prompt: str, resume: str = "", on_step=None) -> tuple[str, str]:
+    def chat(self, task: Task, prompt: str, resume: str = "", on_step=None, uploads=None) -> tuple[str, str]:
         """(reply, session id). Sessions live in the state dir per task, so `resume` continues the conversation's Claude Code session.
         `on_step` gets each step Claude Code takes as it takes it, for a chat that shows them live."""
         agent = self.d.agents("chat")
         out = _Audited(agent, self.d.audit, task.id, "chat").run(
             prompt, allowed_tools=(*EDIT, "Skill"), timeout_s=1800, max_cost_usd=2.0, cwd=task.worktree,  # Skill: sandbox/runner.py
-            sessions=self.d.cfg.state_dir / "sessions" / task.id, resume=resume, **({"on_step": on_step} if on_step else {}),
+            sessions=self.d.cfg.state_dir / "sessions" / task.id, resume=resume,
+            **({"on_step": on_step} if on_step else {}), **({"uploads": uploads} if uploads else {}),
         )  # fmt: skip
         return out, getattr(agent, "session_id", "")
 

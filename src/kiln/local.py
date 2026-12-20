@@ -32,7 +32,23 @@ def person(cfg) -> str:
 
 
 def store(state_dir: str | Path, clock=time.time) -> SqlChat:
-    return SqlChat(Db(f"sqlite:///{Path(state_dir).as_posix()}/chat.db"), clock)
+    chat = SqlChat(Db(f"sqlite:///{Path(state_dir).as_posix()}/chat.db"), clock)
+    chat.state_dir = Path(state_dir)
+    return chat
+
+
+def uploads_dir(chat: SqlChat, thread: str) -> Path | None:
+    """`<state_dir>/uploads/<thread>/`: a thread's attachments. None for a thread id that is not one of ours."""
+    if not THREAD.match(thread) or not hasattr(chat, "state_dir"):
+        return None
+    folder = chat.state_dir / "uploads" / thread
+    return folder if folder.is_dir() else None
+
+
+def safe_name(name: str) -> str:
+    """A file name with no folders and nothing odd in it, so an attachment lands only in its thread's folder."""
+    name = re.sub(r"[^\w.+-]", "_", Path(name).name).lstrip(".") or "file"
+    return name[:120]
 
 
 def addressed(text: str) -> str:
@@ -55,6 +71,14 @@ class LocalAdapter:
 
     def post(self, channel: str, thread: str, text: str) -> None:
         self.chat.post(thread, KILN, text, "notice" if NOTICE.match(text) else "text")
+
+    def project(self, thread: str) -> str:
+        return self.chat.project(thread)
+
+    def uploads(self, thread: str) -> Path | None:
+        """The folder of files the person attached in this thread, if any (mounted read-only at /uploads for Claude Code)."""
+        folder = uploads_dir(self.chat, thread)
+        return folder if folder and any(folder.iterdir()) else None
 
     def step(self, channel: str, thread: str, text: str) -> None:
         """One step Claude Code is taking ("Reading app/orders.py"), shown live under the person's message."""

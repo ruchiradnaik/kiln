@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **Settings works in the desktop app**: Tauri added hashes to the pages' script and style policy, which switches off inline
+  handlers, so Settings and every setup button did nothing. The app now keeps the pages' own policy, and the chat page uses no inline
+  handlers at all.
+- **Projects**: the chat's sidebar groups threads by project (each repository in kiln.toml); `+` starts a thread in a project, and
+  Kiln works in that project's repository.
+- **A bigger composer with Attach**: the message box sits higher, with a toolbar; *Attach* (desktop app) adds files, which Claude Code
+  reads from `/uploads`, mounted read-only in the sandbox for that thread only (25 MB a file, 10 a message).
+
 ## 1.5.0 (2026-12-20)
 
 - **The Kiln desktop app (Tauri), first part** (PLAN_DESKTOP_APP.md D1): `desktop/` holds a Tauri shell, a real Kiln app with Kiln's

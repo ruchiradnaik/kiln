@@ -61,7 +61,8 @@ def test_the_chat_window_can_chat_and_update_and_nothing_else(tmp_path):
     chat, opened, notes = local.store(tmp_path), [], []
     b = chatwin.ChatBridge(None, chat, "me@x.io", notify=lambda t, x: notes.append((t, x)) or True, open_url=opened.append)
     assert {m for m in dir(b) if not m.startswith("_")} == {
-        "me", "threads", "messages", "since", "send", "open_url", "notify", "settings", "update", "update_job", "relaunch",
+        "me", "projects", "attach", "threads", "messages", "since", "send", "open_url", "notify", "settings", "update", "update_job",
+        "relaunch",
     }  # fmt: skip
     assert b.send("1", "fix it") == {"ok": True} and chat.messages("1")[0] | {"at": 0} == {
         "seq": 1, "thread": "1", "author": "me@x.io", "kind": "text", "text": "@kiln fix it", "at": 0,
@@ -175,3 +176,41 @@ def test_claude_codes_steps_stream_into_the_chat_as_they_happen(tmp_path):
     ad.step("local", "1", "Reading app/orders.py")
     ad.post("local", "1", "Done.")
     assert [m["kind"] for m in chat.messages("1")] == ["step", "text"] and [m.text for m in ad.history("local", "1")] == ["Done."]
+
+
+def test_threads_are_filed_under_projects_and_files_are_attached_to_them(tmp_path):
+    chat = local.store(tmp_path / "s")
+    b = chatwin.ChatBridge(None, chat, "me@x.io", projects=[{"name": "api", "description": "the API"}])
+    pick = tmp_path / "trace.log"
+    pick.write_text("boom")
+    assert b.attach("t1", [str(pick), str(tmp_path / "missing")]) == {"ok": True, "files": [{"name": "trace.log", "size": 4}]}
+    assert b.send("t1", "why does this fail?", "api", ["trace.log"]) == {"ok": True}
+    assert b.send("t2", "elsewhere", "not-a-repo") == {"ok": True}
+    assert [(t["id"], t["project"]) for t in chat.threads()] == [("t2", ""), ("t1", "api")]
+    assert chat.messages("t1")[0]["text"] == "@kiln why does this fail?\n\nAttached (in /uploads): trace.log"
+    ad = local.LocalAdapter(chat)
+    assert ad.project("t1") == "api" and ad.uploads("t1") == tmp_path / "s" / "uploads" / "t1" and ad.uploads("t2") is None
+    assert local.safe_name("../../etc/passwd") == "passwd" and local.safe_name(".env") == "env"
+    assert b.attach("../x", [str(pick)])["ok"] is False
+
+
+def test_an_older_chat_db_gains_the_project_column(tmp_path):
+    import sqlite3
+
+    (tmp_path / "s").mkdir()
+    con = sqlite3.connect(tmp_path / "s" / "chat.db")
+    con.execute("CREATE TABLE chat_threads (id TEXT PRIMARY KEY, title TEXT, created REAL, last REAL)")
+    con.execute("INSERT INTO chat_threads VALUES ('old', 'hi', 1, 1)")
+    con.commit()
+    con.close()
+    chat = local.store(tmp_path / "s")
+    assert chat.threads()[0] == {"id": "old", "title": "hi", "last": 1.0, "project": ""}
+
+
+def test_the_sandbox_mounts_a_threads_attachments_read_only(tmp_path):
+    from kiln.sandbox import containers, runner
+
+    done = type("P", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+    eng = containers.get_engine("docker", which=lambda n: "/bin/docker", execute=lambda *a, **k: done)
+    argv = runner.run_argv(eng, "box", "net", "chat", tmp_path, "10.0.0.2", None, ["claude"], uploads=tmp_path / "up")
+    assert f"{tmp_path / 'up'}:/uploads:ro" in " ".join(argv)
