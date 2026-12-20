@@ -366,8 +366,14 @@ function seg(){$('seg').innerHTML=Object.entries(PLAT).map(([k,p])=>`<button ari
    :`<input id="f-${f.key}" spellcheck="false">`)+'</div>').join('')+
   `<div><label class="label" for="f-port">Port to listen on</label><input id="f-port" value="8080" inputmode="numeric" style="width:120px"></div>`+
   (plat=='slack'?`<div class="row"><button class="btn" onclick="slackCreate()">Create the Slack app, then Add to Slack</button></div>`:'')+
+  (plat=='kiln'?`<span class="label" style="margin-top:18px">Invite someone</span><div class="field-row"><input id="inv-email" type="email" spellcheck="false" placeholder="friend@example.com" aria-label="Their email"><button class="btn" id="inv-go">Make invite code</button></div>
+   <label class="switch"><input type="checkbox" id="inv-trigger"><span>May start work<small>They can ask @kiln to build. Without it they chat and ask questions.</small></span></label>`:'')+
   (plat=='teams'?`<div class="row"><button class="btn" onclick="teamsRegister()">Register the Teams bot</button></div>`:'')+
   `<p class="hint" id="oneclick"></p>`}
+async function teamInvite(){const r=await api.team_invite($('inv-email').value,$('inv-trigger').checked);
+ $('oneclick').textContent=r.ok?`Code for ${$('inv-email').value}: ${r.code} (one use, valid 24 hours). They pick Join a team and enter ${r.url||'this hub\'s https address'} and the code.`:r.error;
+ if(r.ok)$('oneclick').style.userSelect='text'}
+document.addEventListener('click',e=>{if(e.target.id=='inv-go')teamInvite()});
 async function slackCreate(){const r=await api.slack_create($('f-public_url').value,$('f-config_token').value);
  if(r.ok)window.open(r.install_url);  // Slack's own Allow page, the one click
  $('oneclick').textContent=r.ok?'Slack app created. Allow it on the Slack page that opened; the hub stores the bot token.':r.error}
