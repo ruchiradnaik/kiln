@@ -45,7 +45,7 @@ orb start && .venv/bin/kiln sandbox-build   # once: the sandbox image (Claude Co
 ```
 
 `kiln.toml`: see [kiln.example.toml](kiln.example.toml). `kiln serve` listens on `127.0.0.1:<port>` for the chosen chat platform
-(expose it over HTTPS), watches open PRs and the configured logs every minute, and starts due schedules. Other commands: `setup`,
+(expose it over HTTPS), watches open PRs and the configured logs every minute, and starts due schedules. Other commands: `setup`, `update`,
 `bench`, `diagnose <task>`, `release`, `tasks`, `metrics`, `audit-verify`, `gate`, `persona`. The `factory` command is the same program
 under its name before v1.
 

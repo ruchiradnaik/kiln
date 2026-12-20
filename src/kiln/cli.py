@@ -58,12 +58,17 @@ def main(argv: list[str] | None = None) -> int:
     wk = sub.add_parser("work", help="inside a kiln runner: do one leased job")
     wk.add_argument("--job", required=True)
     wk.add_argument("--coordinator", default="")
+    sub.add_parser("update", help="install the latest Kiln release, the way the installer did")
     sub.add_parser("tasks", help="list tasks and their state")
     sub.add_parser("metrics", help="merged without human edits, rework rounds, time to PR, escalation rate, cost")
     sub.add_parser("audit-verify", help="check the audit log's hash chain")
     g = sub.add_parser("gate", help="what the escalation rules say about these files")
     g.add_argument("files", nargs="+")
     a = p.parse_args(argv)
+    if a.cmd == "update":
+        from . import updates
+
+        return updates.run()
     if a.cmd in ("setup", "init"):
         from . import desktop
 

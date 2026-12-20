@@ -36,6 +36,9 @@ svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 .strip .gap{flex:1}
 .strip .console{border-right:0;border-left:1px solid var(--line)}
 .strip .console[aria-pressed=true]{color:var(--mint)}
+.strip .upd{border-left:1px solid var(--line);color:var(--on-mint);background:var(--mint);font-weight:600}
+.strip .upd:hover{color:var(--on-mint);background:var(--mint-2)}
+.strip .upd[hidden]{display:none}.strip .upd[disabled]{opacity:.6;pointer-events:none}
 .tick{width:6px;height:6px;background:currentColor;opacity:.35}
 .done .tick,[aria-current=step] .tick{opacity:1}
 
@@ -209,6 +212,7 @@ input.err,textarea.err{border-color:var(--red);box-shadow:0 0 0 3px rgba(255,59,
 </svg>
 
 <nav class="strip" aria-label="Setup steps"><div id="tabs" style="display:flex"></div><div class="gap"></div>
+ <button class="upd" id="upd" hidden onclick="update()"></button>
  <button class="console" id="console-btn" aria-pressed="false" onclick="drawer()"><svg class="i"><use href="#i-term"/></svg>console.log</button></nav>
 
 <main>
@@ -390,6 +394,16 @@ async function save(){$('b-save').disabled=true;const r=await api.save(body());
  summary();refresh()}
 function drawer(){const o=$('drawer').classList.toggle('open');$('console-btn').setAttribute('aria-pressed',o)}
 
+let upd=null;
+async function checkUpdate(){const r=await api.update_check();if(!r||!r.newer)return;const first=!upd;upd=r;const b=$('upd');
+ b.hidden=false;b.textContent='Update to '+r.latest;b.title=`Kiln ${r.latest} is out (you have ${r.current}). Installs it, then reopens Kiln.`;
+ if(first)toast(true,`Kiln ${r.latest} is out (you have ${r.current}). Press Update at the top right.`)}
+async function update(){const b=$('upd'),again=()=>{b.disabled=false;b.textContent='Update to '+upd.latest};b.disabled=true;b.textContent='Updating';
+ const r=await api.update();if(!r.ok){again();return toast(false,r.error)}
+ if(r.closing)return;toast(true,`Installing Kiln ${upd.latest}. The window reopens when it is done; console.log shows the output.`);
+ const t=setInterval(async()=>{const j=(await api.jobs()).update;if(!j||j.running)return;clearInterval(t);
+  if(j.code===0){toast(true,'Updated. Reopening Kiln.');api.relaunch()}else{again();toast(false,'The update failed: console.log says why. Kiln is unchanged.')}},1500)}
+
 let checking=false;
 async function recheck(){checking=true;const s=await api.status();checking=false;paint(s,true)}
 async function refresh(){if(!checking)paint(await api.jobs(),false)}
@@ -415,7 +429,7 @@ window.addEventListener('pywebviewready',async()=>{PLAT=await api.platforms();co
  if(c&&c.platform&&PLAT[c.platform])plat=c.platform;(c&&c.repos&&c.repos.length?c.repos:[{}]).forEach(addRepo);seg();
  if(c&&c.people!==undefined){$('people').value=c.people||'';$('twin').value=c.twin||'';$('codex-rev').checked=c.reviewer=='codex';$('retro').checked=!!c.retro;
   for(const[k,v]of Object.entries(c.fields||{}))if($('f-'+k))$('f-'+k).value=v;if($('f-port'))$('f-port').value=c.port||'8080'}
- go(0);await recheck();
+ go(0);await recheck();checkUpdate();setInterval(checkUpdate,6*3600e3);
  let ended=new Set();setInterval(async()=>{await refresh();const now=new Set(Object.entries(last&&last.jobs||{}).filter(([,j])=>!j.running).map(([k])=>k));
   if([...now].some(k=>!ended.has(k)))recheck();ended=now},1200)});
 document.addEventListener('input',e=>{e.target.classList&&e.target.classList.remove('err');
