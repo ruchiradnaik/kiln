@@ -18,7 +18,7 @@ import threading
 import tomllib
 from pathlib import Path
 
-from . import __version__, chatwin, config, local, onboard, signin, slack, updates, wizard
+from . import __version__, chatwin, config, hostagent, local, onboard, signin, slack, updates, wizard
 from .sandbox import runner
 
 TOKEN_RE = re.compile(r"sk-ant-oat01-[A-Za-z0-9_\-]+")
@@ -129,16 +129,30 @@ class Api:
 
     def status(self, _=None) -> dict:
         signin.load(self.state_dir, self.env)
-        codex = runner.reviewer_auth("codex", self.env)
+        codex, rt = runner.reviewer_auth("codex", self.env), self.runtime()
+        checks = wizard.checks(self.env, self.which, self.execute, rt)
+        if rt == "host" and any(w.startswith("skills: installing") for _, w in checks) and "skills" not in self.jobs:
+            self._start("skills", [sys.executable, "-m", "kiln.hostagent"])  # once per window: its output is in console.log
+        claude = (
+            hostagent.signed_in(self.env, self.execute, self.which) if rt == "host" else runner.reviewer_auth("claude", self.env)
+        )
         return {
-            "checks": [{"ok": ok, "what": what} for ok, what in wizard.checks(self.env, self.which, self.execute)],
-            "claude": bool(runner.reviewer_auth("claude", self.env)),
+            "checks": [{"ok": ok, "what": what} for ok, what in checks],
+            "claude": bool(claude),
+            "runtime": rt,
             "codex": {"installed": bool(self.which("codex")), "signed_in": bool(codex)},
             "saved": signin.saved(self.state_dir),
             "config": str(self.cfg_path),
             "config_exists": self.cfg_path.exists(),
             "jobs": {k: {"running": j.running, "code": j.code, "lines": j.lines[-60:]} for k, j in self.jobs.items()},
         }
+
+    def runtime(self) -> str:
+        """Where agents run, from the saved settings (`agent_runtime`); host until they say otherwise."""
+        try:
+            return str(tomllib.loads(self.cfg_path.read_text()).get("agent_runtime", "host"))
+        except (OSError, tomllib.TOMLDecodeError):
+            return "host"
 
     def _remember(self, name: str, value: str) -> None:
         """Save a secret and use it from now on: `signin.load` never overwrites a set variable, so a new sign-in must replace the old
@@ -249,7 +263,7 @@ class Api:
                 )
         secs.pop("webhook", None)
         text = wizard.render(
-            {**a, "triggerers": people, "repos": repos, "platform": plat, "chat": chat, "reviewer": a.get("reviewer", "claude")},
+            {**a, "triggerers": people, "repos": repos, "platform": plat, "chat": chat, "reviewer": "codex"},
             self._old(),
         )
         if sa := secs.get("FACTORY_GCHAT_SERVICE_ACCOUNT"):
@@ -418,7 +432,15 @@ PLATFORMS = {
 
 
 def collect(
-    people: str, repos: list[dict], plat: str, fields: dict[str, str], port: str, codex: bool, retro: bool, twin: str = ""
+    people: str,
+    repos: list[dict],
+    plat: str,
+    fields: dict[str, str],
+    port: str,
+    codex: bool,
+    retro: bool,
+    twin: str = "",
+    models: dict | None = None,
 ) -> dict:
     """The window's fields as the body `Api.save` takes: secret fields go to `secrets`, the rest to `chat`."""
     chat, secs = {"port": port}, {}
@@ -430,7 +452,7 @@ def collect(
         else:
             chat[key] = fields.get(key, "")
     answers = {"triggerers": people, "repos": [r for r in repos if r.get("path", "").strip()], "platform": plat, "chat": chat,
-               "reviewer": "codex" if codex else "claude", "retro": retro, "twins": [twin.strip()] if twin.strip() else []}  # fmt: skip
+               "reviewer": "codex", "retro": retro, "twins": [twin.strip()] if twin.strip() else [], "models": models or {}}  # fmt: skip
     return {"answers": answers, "secrets": secs}
 
 
@@ -489,7 +511,7 @@ class Bridge:
 
     def save(self, b: dict) -> dict:
         body = collect(b.get("people", ""), b.get("repos", []), b.get("platform", "gchat"), b.get("fields", {}), b.get("port", "8080"),
-                       bool(b.get("codex")), bool(b.get("retro")), str(b.get("twin", "")))  # fmt: skip
+                       bool(b.get("codex")), bool(b.get("retro")), str(b.get("twin", "")), dict(b.get("models") or {}))  # fmt: skip
         return self._api.save(body)
 
     def start(self) -> dict:

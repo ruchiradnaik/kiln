@@ -1,6 +1,5 @@
 """The skills are instructions; these tests keep them well formed and keep the code that loads them honest."""
 
-import json
 import re
 from pathlib import Path
 
@@ -32,8 +31,13 @@ def test_the_index_lists_every_skill_and_only_real_ones():
 
 
 def test_every_role_a_stage_runs_under_has_a_skill_and_a_sandbox_role():
-    for role in ("triage", "clarify", "plan", "implement", "review", "rework"):
-        assert role in NAMES and role in ROLES
+    for role in ("triage", "clarify", "plan", "implement", "rework", "work"):
+        assert role in NAMES
+    for role in ("implement", "review", "rework"):
+        assert role in ROLES
+    assert (
+        SKILLS.parent / "codex_skills" / "review" / "SKILL.md"
+    ).is_file() and "review" not in NAMES  # Codex's, not in the plugin
 
 
 def test_build_sessions_get_verify_and_bugs_also_get_debug():
@@ -49,19 +53,3 @@ def test_an_implementer_that_stops_hands_the_question_to_a_person(deps):
     t = run(deps, agents(implement=FakeAgent(out)))
     assert t.state is State.ESCALATED and "NEEDS_CONTEXT" in t.escalation[0] and "404 or an empty object" in t.escalation[1]
     assert not deps.notify.posts[-1].startswith("Ready")
-
-
-FEATURE = json.dumps(
-    {"kind": "feature", "fixable": True, "confidence": 0.9, "reasoning": "r", "affected_paths": ["app/users.py"]}
-)
-
-
-def test_a_feature_request_gets_questions_before_any_plan(deps):
-    ask, plan = FakeAgent("1. Should a deleted user return 404 (A, recommended) or 410 (B)?"), FakeAgent("plan")
-    t = run(deps, agents(triage=FakeAgent(FEATURE), clarify=ask, plan=plan))
-    assert t.state is State.ESCALATED and "404 (A" in t.escalation[1] and plan.calls == []
-
-
-def test_no_open_questions_means_the_feature_goes_straight_to_a_draft_pr(deps):
-    t = run(deps, agents(triage=FakeAgent(FEATURE), clarify=FakeAgent("none")))
-    assert t.pr_url and t.state is not State.ESCALATED

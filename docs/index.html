@@ -2,11 +2,11 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Kiln: a software factory in your team's chat</title>
-<meta name="description" content="Kiln lives in your team's chat. Agents plan, build, test and review in a sandbox on your own machine, and a person merging the pull request is the only way code reaches main.">
+<meta name="description" content="Kiln lives in your team's chat. Your own Claude Code builds each task with the Kiln skills, Codex reviews it blind, and a person merging the pull request is the only way code reaches main.">
 <meta name="theme-color" content="#0b191b">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Kiln: a software factory in your team's chat">
-<meta property="og:description" content="Ask in chat. Agents build in a sandbox, a second model reviews blind, a person merges. It also fixes what your logs say is broken.">
+<meta property="og:description" content="Ask in chat. Your Claude Code builds it with the Kiln skills, Codex reviews blind, a person merges. It also fixes what your logs say is broken.">
 <meta property="og:url" content="https://kiln.ruchiradnaik.dev/">
 <meta property="og:image" content="https://kiln.ruchiradnaik.dev/assets/kiln-512.png">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
@@ -189,10 +189,10 @@ footer .grow{flex:1}
   <div class="intro">
    <p class="count">01<span>/ 06</span><span>v1.0.0</span></p>
    <h1 id="h-install">Kiln</h1>
-   <p class="lede">A software factory that lives in your team's chat. Agents plan, build, test and review in a sandbox on your own machine. A person merging the pull request is the only way code reaches main.</p>
+   <p class="lede">A software factory that lives in your team's chat. Your own Claude Code builds each task on your machine, guided by the Kiln skills; Codex reviews it blind. A person merging the pull request is the only way code reaches main.</p>
    <ol class="help">
     <li><span>Ask in Google Chat, Slack or Teams: <code>@kiln build fix the 500 on /orders</code>.</span></li>
-    <li><span>Your twin talks it through, one agent builds it in a fresh worktree, a second model reviews the diff blind.</span></li>
+    <li><span>Your twin talks it through. One Claude Code session takes the task from triage to tested code in its own worktree, and Codex reviews the diff blind.</span></li>
     <li><span>A draft pull request lands with its tests and a short brief. You read it and merge it, or you don't.</span></li>
    </ol>
   </div>
@@ -204,9 +204,9 @@ footer .grow{flex:1}
    <p class="hint" id="cmd-hint">Run it in a terminal. It installs the <code>kiln</code> command (with <a href="https://docs.astral.sh/uv/">uv</a>, from this release on GitHub), adds a Kiln app, and opens the setup wizard. No sudo. Running it again upgrades. <a id="script" href="install.sh">Read the script</a> first: it is short.</p>
    <span class="label">The setup wizard then</span>
    <ul class="list">
-    <li class="item"><span class="n">01</span><b>Checks this machine</b><span class="chip ok">git · gh · docker</span><p>And builds the sandbox image once.</p></li>
-    <li class="item"><span class="n">02</span><b>Signs you in</b><span class="chip ok">subscription</span><p>With your own Claude and ChatGPT subscriptions. Kiln uses no API keys.</p></li>
-    <li class="item"><span class="n">03</span><b>Takes people and repositories</b><span class="chip wait">kiln.toml</span><p>Who may start work, which repos, and which log files to watch.</p></li>
+    <li class="item"><span class="n">01</span><b>Checks this machine</b><span class="chip ok">git · gh · claude</span><p>And installs the Kiln skills into your Claude Code, from the Kiln plugin marketplace.</p></li>
+    <li class="item"><span class="n">02</span><b>Signs you in</b><span class="chip ok">subscription</span><p>With your own Claude and ChatGPT subscriptions. Kiln uses no API keys. Codex is required: it is the reviewer.</p></li>
+    <li class="item"><span class="n">03</span><b>Takes people, repositories and models</b><span class="chip wait">kiln.toml</span><p>Who may start work, which repos, which log files to watch, and which model builds, chats and reviews.</p></li>
     <li class="item"><span class="n">04</span><b>Connects your chat</b><span class="chip wait">one platform</span><p>Google Chat, Slack or Microsoft Teams.</p></li>
    </ul>
    <div class="row">
@@ -226,10 +226,10 @@ footer .grow{flex:1}
    <ol class="list">
     <li class="item"><span class="n">01</span><b>chat.request</b><span class="chip ok">you</span><p>Someone you listed asks in a thread. Plain questions get a plain answer; <code>build</code> starts work.</p></li>
     <li class="item"><span class="n">02</span><b>twin.discuss</b><span class="chip ok">your twin</span><p>Your twin, labelled as yours, proposes what it would build. Reply <code>@kiln go</code> or tell it what to change.</p></li>
-    <li class="item"><span class="n">03</span><b>triage.gate</b><span class="chip wait">code</span><p>Infra, design, API contract and payment changes stop here and go to a person. Rules are code, not prompts.</p></li>
-    <li class="item"><span class="n">04</span><b>plan</b><span class="chip wait">read only</span><p>A plan from the real code, posted to the thread before anything is edited.</p></li>
-    <li class="item"><span class="n">05</span><b>sandbox.build</b><span class="chip run">claude code</span><p>A fresh worktree and a fresh session in a network-isolated container. Bug fixes must turn a failing test green.</p></li>
-    <li class="item"><span class="n">06</span><b>review.blind</b><span class="chip run">codex</span><p>A second model sees only the diff, the evidence and your conventions, never the plan. Findings go back for rework, capped.</p></li>
+    <li class="item"><span class="n">03</span><b>task.session</b><span class="chip run">claude code</span><p>One fresh session in the task's own worktree triages, clarifies, plans and builds it with the Kiln skills, test-first. It stops and asks a person for infra, design, API contract and payment changes, and a big feature becomes a spec you approve, then independent tasks.</p></li>
+    <li class="item"><span class="n">04</span><b>gate.checks</b><span class="chip wait">code</span><p>Kiln checks the real diff: payment, infra and contract paths go to a person whatever the session said, weakened tests are caught, and a bug fix must turn a failing test green.</p></li>
+    <li class="item"><span class="n">05</span><b>review.blind</b><span class="chip run">codex</span><p>Codex, in a session of its own, sees only the diff, the evidence and your conventions, never Claude's reasoning.</p></li>
+    <li class="item"><span class="n">06</span><b>rework</b><span class="chip run">same session</span><p>Findings go back to the task's own session, which still knows its decisions. Capped; then a person.</p></li>
     <li class="item"><span class="n">07</span><b>pr.draft</b><span class="chip ok">ready for review</span><p>A draft pull request with a merge brief: risk, what changed, and the order to read it in.</p></li>
     <li class="item"><span class="n">08</span><b>human.merge</b><span class="chip ok">only you</span><p>Kiln has no merge call. No bot account and no twin can approve.</p></li>
    </ol>
@@ -269,14 +269,14 @@ footer .grow{flex:1}
   <div class="intro">
    <p class="count">04<span>/ 06</span></p>
    <h2 id="h-safety">Rules that never bend</h2>
-   <p class="lede">Each rule is enforced in code and has a test that fails if it stops holding. A skill is an instruction a model usually follows, so no rule rests on a skill alone.</p>
-   <p class="hint" style="margin-top:20px"><a href="https://github.com/ruchiradnaik/kiln/blob/main/SAFETY.md">All ten rules, where each is enforced, and its test</a></p>
+   <p class="lede">The skills ask the model to follow these; Kiln's code enforces them anyway, and each has a test that fails if it stops holding. A skill is an instruction a model usually follows, so no rule rests on a skill alone.</p>
+   <p class="hint" style="margin-top:20px"><a href="https://github.com/ruchiradnaik/kiln/blob/main/SAFETY.md">All eleven rules, where each is enforced, and its test</a></p>
   </div>
   <div class="frame"><span class="cx"></span>
    <ul class="list">
     <li class="item"><span class="n">01</span><b>A person merges every pull request</b><span class="chip ok">no auto-merge</span><p>PRs open as drafts. A clean blind review only marks one ready.</p></li>
-    <li class="item"><span class="n">02</span><b>No secrets enter the sandbox</b><span class="chip ok">isolated</span><p>No environment but what a role names, no home folder, outbound traffic only to an allowlist.</p></li>
-    <li class="item"><span class="n">03</span><b>Infra, design, contracts and payments go to people</b><span class="chip ok">hard stop</span><p>Checked on the predicted paths and again on the real diff. A chat answer cannot lift it.</p></li>
+    <li class="item"><span class="n">02</span><b>One task, one session, one worktree</b><span class="chip ok">isolated</span><p>A task keeps its session across every stage and runs only in its own worktree. Features never share context; your project's knowledge stays in the repository. Kiln's secrets never reach the agent, and it cannot push or merge.</p></li>
+    <li class="item"><span class="n">03</span><b>Infra, design, contracts and payments go to people</b><span class="chip ok">hard stop</span><p>The session stops for them, and Kiln checks the real diff anyway. A chat answer cannot lift it.</p></li>
     <li class="item"><span class="n">04</span><b>Checks are never loosened</b><span class="chip ok">code</span><p>Deleted, skipped or weakened tests are caught; built-in checks cannot be turned off.</p></li>
     <li class="item"><span class="n">05</span><b>Untrusted text is data</b><span class="chip ok">fail closed</span><p>Chat messages and log lines are fenced in every prompt. Anything unreadable ends with a person, never a pass.</p></li>
     <li class="item"><span class="n">06</span><b>Your code stays on your machines</b><span class="chip ok">local</span><p>Nothing is posted anywhere but your own git remote and your chat thread. Sign-in is by subscription, never API keys.</p></li>
@@ -288,7 +288,7 @@ footer .grow{flex:1}
   <div class="intro">
    <p class="count">05<span>/ 06</span></p>
    <h2 id="h-chat">Your chat, two model families</h2>
-   <p class="lede">One platform per install. Claude Code builds; Codex reviews, so a second model family checks the work. Without Codex, Claude reviews.</p>
+   <p class="lede">One platform per install. Claude Code builds; Codex reviews, so a second model family always checks the work. You choose the model for each kind of work.</p>
   </div>
   <div class="frame"><span class="cx"></span>
    <span class="label">Chat</span>
@@ -296,8 +296,14 @@ footer .grow{flex:1}
    <div class="who"><b>Slack</b><span class="chip wait">supported</span><p>The wizard creates the Slack app from a manifest; you click Allow once.</p></div>
    <div class="who"><b>Microsoft Teams</b><span class="chip wait">supported</span><p>The wizard registers the bot with <code>az</code> and writes the app package for an admin to upload.</p></div>
    <span class="label">Models</span>
-   <div class="who"><b>Claude Code</b><span class="chip ok">builds</span><p>Your Claude subscription, signed in once with <code>claude setup-token</code>.</p></div>
-   <div class="who"><b>Codex</b><span class="chip ok">reviews</span><p>Your ChatGPT subscription, with <code>codex login</code>. Optional.</p></div>
+   <div class="who"><b>Claude Code</b><span class="chip ok">builds · chats</span><p>Your own Claude Code, with your settings and the Kiln skills. Pick a model for <code>build</code> and for <code>chat</code>.</p></div>
+   <div class="who"><b>Codex</b><span class="chip ok">reviews</span><p>Your ChatGPT subscription, with <code>codex login</code>. Pick a model for <code>review</code>.</p></div>
+<pre class="log"><span class="t">[models]</span>
+build  = <span class="k">"opus"</span>
+chat   = <span class="k">"sonnet"</span>
+review = <span class="k">"gpt-5"</span></pre>
+   <span class="label">The skills on their own</span>
+   <p class="hint">The Kiln skills are a Claude Code plugin. Use them without Kiln: <code>claude plugin marketplace add ruchiradnaik/kiln</code>, then <code>claude plugin install kiln@kiln</code>.</p>
   </div>
  </section>
 
@@ -309,11 +315,11 @@ footer .grow{flex:1}
   </div>
   <div class="frame"><span class="cx"></span>
    <ul class="list">
-    <li class="item"><span class="n">01</span><b>macOS, Windows or Linux</b><span class="chip ok">required</span><p>Windows 10 or 11 runs the agents in Docker Desktop (WSL 2 backend). On Linux the setup window needs GTK or Qt for Python (pywebview).</p></li>
+    <li class="item"><span class="n">01</span><b>macOS, Windows or Linux</b><span class="chip ok">required</span><p>On Linux the setup window needs GTK or Qt for Python (pywebview).</p></li>
     <li class="item"><span class="n">02</span><b>git and the GitHub CLI</b><span class="chip ok">required</span><p><code>gh auth login</code> once. Kiln pushes branches and opens draft PRs as you.</p></li>
-    <li class="item"><span class="n">03</span><b>OrbStack, Docker Desktop or Docker, running</b><span class="chip ok">required</span><p>Every agent runs in a container. The wizard builds the image.</p></li>
-    <li class="item"><span class="n">04</span><b>Claude Code</b><span class="chip ok">required</span><p><code>npm install -g @anthropic-ai/claude-code</code></p></li>
-    <li class="item"><span class="n">05</span><b>Codex</b><span class="chip wait">recommended</span><p><code>npm install -g @openai/codex</code></p></li>
+    <li class="item"><span class="n">03</span><b>Claude Code</b><span class="chip ok">required</span><p><code>npm install -g @anthropic-ai/claude-code</code>. The wizard adds the Kiln skills to it.</p></li>
+    <li class="item"><span class="n">04</span><b>Codex</b><span class="chip ok">required</span><p><code>npm install -g @openai/codex</code>. It reviews every change.</p></li>
+    <li class="item"><span class="n">05</span><b>Docker or OrbStack</b><span class="chip wait">optional</span><p>Only for <code>agent_runtime = "sandbox"</code>: agents in a network-isolated container instead of your own Claude Code.</p></li>
     <li class="item"><span class="n">06</span><b>A chat workspace you can add an app to</b><span class="chip ok">required</span><p>And a public https address for the hub, for example a Cloudflare tunnel.</p></li>
    </ul>
    <span class="label">Preview</span>

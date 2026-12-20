@@ -69,6 +69,15 @@ class Task:
     parked: dict = field(
         default_factory=dict
     )  # planned but its files are claimed by another task: what to build once they are free
+    # Project -> Feature -> Task -> Session -> Worktree (SAFETY.md rule 11). A task is one execution: one Claude Code session, kept for
+    # all its stages and run only in its own worktree; never handed to another task. The project is `repo`; its shared knowledge
+    # lives in the repository (CLAUDE.md, .kiln/conventions.md), never in a session.
+    session: str = ""  # this execution's Claude Code session: resumed by every stage, only inside `worktree`
+    feature: str = ""  # the feature this execution belongs to: the id of the task it started from (its own id when not split)
+    summary: str = ""  # the session's latest SUMMARY block: decisions, requirements, done, open. What a restart starts from
+    kind: str = ""  # bug | feature | chore, as the work session reported it
+    context: int = 0  # tokens the session's last turn read: over pipeline.COMPACT_AT, it is compacted before the next stage
+    running: bool = False  # set while Kiln works on it: still set at start-up means Kiln stopped mid-way (recover)
 
 
 FILLER = {
@@ -124,7 +133,7 @@ class TaskStore:
     def all(self) -> list[Task]:
         return sorted((self.get(p.stem) for p in self.root.glob("*.json")), key=lambda t: t.created)
 
-    def create(self, trigger: Trigger, title: str) -> tuple[Task, bool]:
+    def create(self, trigger: Trigger, title: str, feature: str = "") -> tuple[Task, bool]:
         """(task, created). The same trigger key never starts a second open task: it returns the existing one."""
         for t in self.all():
             if t.trigger["key"] == trigger.key and t.state not in FINAL:
@@ -137,6 +146,7 @@ class TaskStore:
             repo=trigger.repo,
             created=self._clock(),
         )
+        t.feature = feature or t.id
         self.save(t)
         self.audit.append("task.created", t.id, trigger.actor, source=trigger.source, key=trigger.key)
         return t, True

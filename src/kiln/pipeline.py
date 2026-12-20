@@ -1,6 +1,7 @@
-"""The orchestrator: turns a decision into a task and runs the stages. triage -> gate -> plan -> claim -> worktree -> implement ->
-checks -> blind review -> (rework, capped) -> draft PR + merge brief -> a person merges. Every stage is audited, every failure path ends
-in an escalation with reasons, and nothing here can merge: `record_merge` only accepts a human who already did it on GitHub."""
+"""The orchestrator, kept small: one Claude Code session works the request end to end with the kiln skills (triage, plan, implement,
+verify), and Kiln runs what must not rest on a skill: the gate on the real diff, the checks, the blind Codex review, rework capped at
+N rounds, and a draft PR a person merges. Every step is audited, every failure path ends in an escalation with reasons, and nothing
+here can merge: `record_merge` only accepts a human who already did it on GitHub."""
 
 from __future__ import annotations
 
@@ -15,7 +16,7 @@ from typing import Protocol
 
 from . import checks, merge_brief, review, triage
 from .actors import FACTORY, Actor, from_login, require_human
-from .agents import AgentRunner
+from .agents import AgentError, AgentRunner
 from .audit import AuditLog
 from .claims import ClaimConflict, ClaimTable
 from .config import Config
@@ -70,10 +71,11 @@ class Deps:
 
 
 def _skill(name: str) -> str:
-    return (SKILLS / name / "SKILL.md").read_text()
+    f = SKILLS / name / "SKILL.md"
+    return (f if f.is_file() else SKILLS.parent / "codex_skills" / name / "SKILL.md").read_text()  # the review skill is Codex's
 
 
-def stage_skills(role: str, kind: str = "", source: str = "", key: str = "") -> str:
+def stage_names(role: str, kind: str = "", source: str = "", key: str = "") -> list[str]:
     """The skills one stage runs under. Every build session also gets `verify`; a bug gets `debug` (root cause before any fix); an
     incident from the log watcher also gets `incident` (a fix a person reviews, never a hotfix)."""
     names = {"implement": ["implement", "verify"], "rework": ["rework", "verify"]}.get(role, [role])
@@ -86,22 +88,56 @@ def stage_skills(role: str, kind: str = "", source: str = "", key: str = "") -> 
         "rework",
     ):  # the weekly retro writes conventions; every other schedule is upkeep
         names.insert(1, "retro" if key.startswith("schedule:retro") else "maintain")
-    return "\n\n".join(_skill(n) for n in names)
+    return names
 
 
-STOP_STATUS = re.compile(r"^STATUS:\s*(NEEDS_CONTEXT|BLOCKED)\b", re.M)
-SPEC_APPROVED = "APPROVED SPEC:"  # added to the request when a person approves a spec in chat
+def stage_skills(role: str, kind: str = "", source: str = "", key: str = "") -> str:
+    return "\n\n".join(_skill(n) for n in stage_names(role, kind, source, key))
+
+
+STOP_STATUS = re.compile(r"^STATUS:\s*(NEEDS_CONTEXT|BLOCKED|ESCALATE|SPLIT)\b", re.M)
+SPEC = re.compile(r"^SPEC:[ \t]*\n?(.*?)(?=^(?:SUMMARY|KIND|STATUS):|\Z)", re.M | re.S)  # a design for a person to approve
+SUMMARY = re.compile(r"^SUMMARY:[ \t]*\n?(.*?)(?=^(?:KIND|STATUS):|\Z)", re.M | re.S)
 SUBTASK = "SUBTASK:"  # starts the request of a task split off an approved spec (never split twice)
 MAX_SUBTASKS = 5
+# Controlled compaction: a session past this many tokens of context is compacted, keeping what the task cannot lose, before it goes on.
+COMPACT_AT = 150_000
+COMPACT = (
+    "/compact Keep the requirements, every decision and its reason, the files changed and the evidence, the review findings and "
+    "how each was answered, and everything still open. Drop file contents and tool output that can be read again."
+)
+KIND = re.compile(
+    r"^KIND:\s*(bug|feature|chore)\b", re.M
+)  # what the work session says it built: a bug gets the red-to-green check
+SPEC_APPROVED = "APPROVED SPEC:"  # added to the request when a person approves a spec in chat
 
 
 class _Audited:
-    """Wraps a runner so every call is a fresh session id, written to the audit log with its cost, whoever calls it."""
+    """Wraps a runner so every call is written to the audit log with its cost, whoever calls it. With `task` and a runner that resumes
+    (the host runtime), every stage of the task continues the task's one Claude Code session; otherwise each call is a fresh one."""
 
-    def __init__(self, agent: AgentRunner, audit: AuditLog, task_id: str, role: str):
+    def __init__(self, agent: AgentRunner, audit: AuditLog, task_id: str, role: str, task: Task | None = None):
         self.agent, self.audit, self.task_id, self.role = agent, audit, task_id, role
+        self.task = task if task is not None and getattr(agent, "resumes", False) and role != "review" else None
 
     def run(self, prompt, *, allowed_tools, timeout_s, max_cost_usd, cwd, **extra):
+        if self.task is not None:
+            if self.task.session and Path(cwd).resolve() != Path(self.task.worktree or "/nonexistent").resolve():
+                raise AgentError(f"session {self.task.session[:8]} belongs to {self.task.worktree}, not {cwd}")  # rule 11
+            extra.setdefault("resume", self.task.session)
+            if self.task.session and self.task.context > COMPACT_AT:  # before the stage, not after: the next turn starts lean
+                self._run(COMPACT, (), 300, 1.0, cwd, {"resume": self.task.session})
+                self.audit.append("session.compacted", self.task_id, FACTORY, before=self.task.context)
+                self.task.context = 0
+            try:
+                return self._run(prompt, allowed_tools, timeout_s, max_cost_usd, cwd, extra)
+            finally:
+                self.task.session = getattr(self.agent, "session_id", "") or self.task.session
+                if spent := getattr(self.agent, "sessions", []):
+                    self.task.context = int(spent[-1].get("context", 0)) or self.task.context
+        return self._run(prompt, allowed_tools, timeout_s, max_cost_usd, cwd, extra)
+
+    def _run(self, prompt, allowed_tools, timeout_s, max_cost_usd, cwd, extra):
         session = uuid.uuid4().hex[:8]
         self.audit.append(
             "agent.start", self.task_id, FACTORY, role=self.role, session=session, cwd=cwd, tools=list(allowed_tools)
@@ -122,7 +158,15 @@ class Pipeline:
 
     # ---- helpers
     def _agent(self, task: Task, role: str) -> AgentRunner:
-        return _Audited(self.d.agents(role), self.d.audit, task.id, role)
+        return _Audited(self.d.agents(role), self.d.audit, task.id, role, task)
+
+    def _skills(self, role: str, *names: str) -> str:
+        """The stage's skills for the prompt: a pointer to the kiln plugin when the runner loads it (host), else their text."""
+        if getattr(self.d.agents(role), "resumes", False):
+            from .hostagent import skill_ref
+
+            return skill_ref(*names)
+        return "\n\n".join(_skill(n) for n in names)
 
     def _call(self, task: Task, role: str, prompt: str, tools: tuple[str, ...], cwd: str, cost: float = 1.0) -> str:
         return self._agent(task, role).run(prompt, allowed_tools=tools, timeout_s=1800, max_cost_usd=cost, cwd=cwd)
@@ -138,63 +182,51 @@ class Pipeline:
         return task
 
     # ---- entry
-    def start(self, trigger: Trigger) -> Task | None:
+    def start(self, trigger: Trigger, feature: str = "") -> Task | None:
+        """`feature`: the feature a split-off task belongs to; a new request starts a feature of its own."""
         refused = (trigger.source == "chat" and not may_trigger(trigger.actor, self.d.cfg)) or (
             trigger.source == "twin" and not twin_may_start(trigger.actor, self.d.cfg)
         )
         if refused:
             self.d.audit.append("trigger.refused", "-", trigger.actor, key=trigger.key)
             return None
-        task, created = self.d.store.create(trigger, trigger.text.strip().splitlines()[0] if trigger.text.strip() else "(empty)")
+        title = trigger.text.strip().splitlines()[0] if trigger.text.strip() else "(empty)"
+        task, created = self.d.store.create(trigger, title, feature)
         if not created:
             self.d.notify.post(task, f"Already on it ({task.state.value}).")
             return task
         return self.run(task, trigger.text)
 
     def run(self, task: Task, text: str) -> Task:
+        """One Claude Code session takes the request from triage to a verified change, guided by the kiln skills (`kiln:work`); Kiln
+        then runs what must not rest on a skill: the gate on the real diff, the checks, the blind Codex review, the cap and the PR."""
         d, cfg = self.d, self.d.cfg
-        if note := d.worktrees.sync(cfg.base_branch):  # triage and the branch must see the code as it is on origin
+        if note := d.worktrees.sync(cfg.base_branch):  # the branch must start from the code as it is on origin
             d.audit.append("base.stale", task.id, FACTORY, base=cfg.base_branch, why=note)
-        try:
-            verdict = triage.triage(
-                self._agent(task, "triage"), text, str(cfg.repo), skill=stage_skills("triage", source=task.trigger["source"])
-            )
-        except Exception as exc:  # noqa: BLE001 - an unreadable verdict, a timeout, a crash: all fail closed
-            return self._escalate(task, [f"triage failed: {type(exc).__name__}: {str(exc)[:200]}"])
-        d.audit.append("triage.verdict", task.id, FACTORY, **verdict.__dict__)
-        pre = self.gate.evaluate(list(verdict.affected_paths), "", verdict.kind)
-        reasons = triage.reasons_to_escalate(verdict, cfg.triage_min_confidence) + list(pre.reasons)
-        if reasons:
-            return self._escalate(task, reasons)
-
-        if (
-            verdict.kind == "feature"
-        ):  # a feature request is the one most likely to be ambiguous: ask before planning, never guess
-            asked = self._call(
-                task, "clarify", f"{_skill('clarify')}\n\n{triage.wrap_untrusted(text)}", READ_ONLY, str(cfg.repo), 0.5
-            )
-            if not asked.strip().lower().startswith("none"):
-                return self._escalate(task, ["questions before building", asked.strip()[:1200]], ask=True)
-            if SPEC_APPROVED not in text and len(verdict.affected_paths) >= cfg.spec_min_paths:  # a project, not a change
-                spec = self._call(
-                    task, "spec", f"{_skill('spec')}\n\n{triage.wrap_untrusted(text)}", READ_ONLY, str(cfg.repo), 0.5
-                )
-                return self._escalate(task, ["spec for approval", spec.strip()[:3000]], ask=True)
-            if SPEC_APPROVED in text and not text.startswith(SUBTASK) and (parts := self._decompose(task, text)):
-                return self._run_subtasks(task, text, parts)
-
-        plan = self._call(task, "plan", f"{_skill('plan')}\n\n{triage.wrap_untrusted(text)}", READ_ONLY, str(cfg.repo), 0.5)
         d.store.transition(task, State.PLANNED, FACTORY)
-        d.notify.post(task, f"Plan:\n{plan[:1500]}")
+        return self.build(task, text, "", "", Decision(False))
 
-        try:
-            d.claims.claim(task.id, list(verdict.affected_paths) or ["*"])
-        except ClaimConflict as exc:
-            task.parked = {"text": text, "plan": plan, "kind": verdict.kind, "paths": list(verdict.affected_paths)}
-            d.store.save(task)
-            d.notify.post(task, f"Waiting: {exc}. I will not edit the same files as another task.")
-            return task  # stays planned; `resume_parked` builds it once the other task lets go of the files
-        return self.build(task, text, plan, verdict.kind, pre)
+    def recover(self, task: Task) -> Task:
+        """A task Kiln stopped working on mid-way (it was still `running` at start-up). It continues only in its own session and its own
+        worktree; a task that never started starts again fresh; anything else goes to a person rather than to a guess (rule 11)."""
+        d = self.d
+        d.audit.append("task.interrupted", task.id, FACTORY, state=task.state.value, session=task.session[:8])
+        task.running = False
+        d.store.save(task)
+        if task.state is State.READY:
+            return task  # its PR was done; nothing was in flight
+        if task.state is State.PLANNED and not task.worktree:
+            return self.build(task, task.request, "", "", Decision(False))  # no session yet: a fresh start is the same execution
+        wt = d.worktrees.path(task.id)
+        if not (task.session and task.worktree and Path(task.worktree).resolve() == wt.resolve() and wt.is_dir()):
+            return self._escalate(
+                task, ["Kiln stopped mid-task and cannot resume it safely (its session or worktree is missing)"]
+            )
+        if task.state is State.IN_REVIEW:
+            d.store.transition(task, State.CLAIMED, FACTORY, reason="recovered")
+        d.notify.post(task, "Kiln restarted; continuing this task in its own session.")
+        note = "Kiln stopped while you were working. Continue from your last SUMMARY: finish what is open, then end with an updated SUMMARY."
+        return self.build(task, task.request, "(continue from your last SUMMARY)", task.kind or "feature", Decision(False), note)
 
     def resume_parked(self, task: Task) -> Task:
         """A planned task that waited for another task's files: build it now if they are free, from the plan it already has."""
@@ -210,12 +242,12 @@ class Pipeline:
         self.d.notify.post(task, "The files are free now. Building.")
         return self.build(task, p["text"], p["plan"], p["kind"], self.gate.evaluate(p["paths"], "", p["kind"]))
 
-    # ---- decompose: an approved spec becomes independent tasks, each with its own worktree, claim and PR
-    def _decompose(self, task: Task, text: str) -> list[dict] | None:
-        """Independent subtasks, or None (build it as one task). Independence is checked here, not trusted: any shared path means no split."""
-        out = self._call(
-            task, "decompose", f"{_skill('decompose')}\n\n{triage.wrap_untrusted(text)}", READ_ONLY, str(self.d.cfg.repo), 0.5
-        )
+    # ---- a feature split into tasks: each its own execution (fresh session, own worktree and claim), all under one feature
+    @staticmethod
+    def _parts(text: str, out: str) -> list[dict] | None:
+        """Independent parts of an approved spec, or None. Independence is checked here, not trusted: any shared path means no split."""
+        if SPEC_APPROVED not in text or text.startswith(SUBTASK):
+            return None  # only an approved spec splits, and never twice
         m = re.search(r"\{.*\}", out, re.S)
         try:
             parts = json.loads(m.group(0))["tasks"] if m else []
@@ -239,30 +271,34 @@ class Pipeline:
         d = self.d
         spec = text.split(SPEC_APPROVED, 1)[1].strip()
         d.store.transition(task, State.CLOSED, FACTORY, split=len(parts))
+        d.claims.release(task.id)
         d.notify.post(
             task,
             f"Split into {len(parts)} independent tasks: " + "; ".join(str(x.get("title", x["request"]))[:80] for x in parts),
         )
         for i, x in enumerate(parts, 1):
             req = f"{SUBTASK} {str(x['request']).strip()}\n\n{SPEC_APPROVED}\n{spec}"
-            self.start(
-                Trigger(
-                    "twin" if task.trigger["source"] == "twin" else "chat",
-                    f"{task.trigger['key']}#{i}",
-                    req,
-                    Actor("twin", task.trigger["actor"])
-                    if task.trigger["source"] == "twin"
-                    else from_login(task.trigger["actor"]),
-                    task.trigger["thread"],
-                    task.repo,
-                )
+            actor = (
+                Actor("twin", task.trigger["actor"]) if task.trigger["source"] == "twin" else from_login(task.trigger["actor"])
             )
+            src = "twin" if task.trigger["source"] == "twin" else "chat"
+            self.start(Trigger(src, f"{task.trigger['key']}#{i}", req, actor, task.trigger["thread"], task.repo), task.feature)
         return task
 
     # ---- implement / check / review / rework
     def build(self, task: Task, text: str, plan: str, kind: str, pre, feedback: str = "") -> Task:
         """Implement, check, review, rework. Once the reviewer asks for changes, the draft PR opens and every round is on it: the
-        findings as a review comment, the fix as commits, the next review after them (PLAN_TWIN.md phase 3)."""
+        findings as a review comment, the fix as commits, the next review after them (PLAN_TWIN.md phase 3). `running` stays set while
+        this works, so a Kiln that stopped mid-way finds the task again (`recover`)."""
+        task.running = True
+        self.d.store.save(task)
+        try:
+            return self._build(task, text, plan, kind, pre, feedback)
+        finally:
+            task.running = False
+            self.d.store.save(task)
+
+    def _build(self, task: Task, text: str, plan: str, kind: str, pre, feedback: str = "") -> Task:
         d, cfg = self.d, self.d.cfg
         if not task.worktree:  # a person's "changes requested" reuses the PR's worktree
             wt, task.branch = d.worktrees.create(task.id, cfg.base_branch)
@@ -271,14 +307,40 @@ class Pipeline:
         last_review, owed = None, []
         while True:
             role = "rework" if feedback else "implement"
-            prompt = f"{stage_skills(role, kind, task.trigger['source'], task.trigger['key'])}\n\n## Task\n{triage.wrap_untrusted(text)}\n\n## Plan\n{plan}\n\n## Feedback to answer\n{feedback or '(none)'}"
-            out = self._call(task, role, prompt, EDIT, task.worktree, 3.0)
-            if role == "implement" and (
-                stop := STOP_STATUS.search(out)
-            ):  # the session stopped instead of guessing: a person answers
+            src, key = task.trigger["source"], task.trigger["key"]
+            if role == "implement" and not plan:  # the whole request: the session triages, plans and builds it (kiln:work)
+                names = ["work", *stage_names("implement", kind, src, key)]
+                prompt = f"{self._skills(role, *names)}\n\n## Request\n{triage.wrap_untrusted(text)}"
+            elif task.session and getattr(
+                d.agents(role), "resumes", False
+            ):  # the session has the request and its plan: only what is new
+                prompt = f"{self._skills(role, *stage_names(role, kind, src, key))}\n\n## Feedback to answer\n{feedback or plan}"
+            else:
+                prompt = f"{self._skills(role, *stage_names(role, kind, src, key))}\n\n## Task\n{triage.wrap_untrusted(text)}\n\n## Plan\n{plan or '(yours, earlier in this session)'}\n\n## Feedback to answer\n{feedback or '(none)'}"
+            try:
+                out = self._call(task, role, prompt, EDIT, task.worktree, 3.0)
+            except Exception as exc:  # noqa: BLE001 - a crashed, timed-out or refused session is never a pass: fail closed
+                return self._escalate(task, [f"the {role} session failed: {type(exc).__name__}: {str(exc)[:200]}"])
+            if found_summary := SUMMARY.findall(out):  # the compact record of decisions, requirements, done and open
+                task.summary = found_summary[-1].strip()[:3000]
+            if role == "implement" and (stops := STOP_STATUS.findall(out)):  # it stopped instead of guessing: a person answers
+                if stops[-1] == "SPLIT" and (parts := self._parts(text, out)):
+                    return self._run_subtasks(task, text, parts)
+                if stops[-1] == "SPLIT":
+                    return self._escalate(task, ["the split overlaps or is not readable; a person decides", out.strip()[-1200:]])
+                if stops[-1] == "NEEDS_CONTEXT" and (
+                    spec := SPEC.findall(out)
+                ):  # approved in chat, it comes back as APPROVED SPEC
+                    return self._escalate(task, ["spec for approval", spec[-1].strip()[:3000]], ask=True)
                 return self._escalate(
-                    task, [f"the implementer reported {stop.group(1)}", out.strip()[-600:]], ask=stop.group(1) == "NEEDS_CONTEXT"
+                    task, [f"the session reported {stops[-1]}", out.strip()[-1200:]], ask=stops[-1] == "NEEDS_CONTEXT"
                 )
+            if role == "implement" and not plan:
+                kind = task.kind = (KIND.findall(out) or ["feature"])[-1]
+                try:  # the files it really changed: no other task may build on them until this one is done
+                    d.claims.claim(task.id, d.worktrees.files(task.id, cfg.base_branch) or ["*"])
+                except ClaimConflict as exc:
+                    return self._escalate(task, [f"another task is changing the same files: {exc}"])
             answers = self._answers(out) if role == "rework" else []
             if owed and answers and all(isinstance(a, dict) and a.get("action") == "disputed" for a in answers):
                 reasons = [str(a.get("reason", ""))[:200] for a in answers]
@@ -481,6 +543,14 @@ class Pipeline:
         self.d.store.transition(t, State.MERGED, actor)
         self.d.notify.post(t, f"Merged by {actor.id}: {t.pr_url}")
         self.d.claims.release(t.id)
-        self.d.worktrees.remove(t.id)
-        shutil.rmtree(self.d.cfg.state_dir / "sessions" / t.id, ignore_errors=True)  # a chat task's Claude Code sessions
+        if self.d.cfg.worktree_retention_days == 0:
+            self.clean(t)
         return t
+
+    def clean(self, t: Task) -> bool:
+        """A finished task's worktree goes when it is safe to (`Worktrees.remove_if_safe`); its audit history and record stay."""
+        if self.d.worktrees.remove_if_safe(t.id):  # kept, and asked again on a later tick: not logged each minute
+            return False
+        shutil.rmtree(self.d.cfg.state_dir / "sessions" / t.id, ignore_errors=True)  # a chat task's Claude Code sessions
+        self.d.audit.append("worktree.removed", t.id, FACTORY, path=t.worktree)
+        return True

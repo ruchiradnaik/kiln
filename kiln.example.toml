@@ -6,6 +6,7 @@ twin_rounds = 2                        # how long a twin may discuss before it m
 spec_min_paths = 4                     # a feature touching this many paths gets a spec a person approves first
 chat_platform = "gchat"                # "gchat", "slack", "teams" or "local" (no chat app: the Kiln app is the chat): the table of that name below is used
 reviewer_agent = "codex"               # a different model family reviews ("claude" or "codex")
+agent_runtime = "host"                 # host: your own Claude Code and Codex on this machine; "sandbox": the Docker container
 reviewer_model = "gpt-5"
 test_command = ["pytest", "-q"]        # a bug fix must add tests that are red without it
 

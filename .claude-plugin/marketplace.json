@@ -1,0 +1,14 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "kiln",
+  "description": "Kiln's development skills for Claude Code.",
+  "owner": { "name": "Ruchir Adnaik", "url": "https://github.com/ruchiradnaik" },
+  "plugins": [
+    {
+      "name": "kiln",
+      "description": "Triage, plan, implement test-first, verify, debug, rework, and stop for a person on payment, infra and API changes.",
+      "source": "./src/kiln",
+      "category": "development"
+    }
+  ]
+}

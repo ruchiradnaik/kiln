@@ -241,7 +241,7 @@ input.err,textarea.err{border-color:var(--red);box-shadow:0 0 0 3px rgba(255,59,
     <small>Writes the code. Runs <code style="font:12px var(--mono)">claude setup-token</code>, which opens Anthropic's sign-in page.</small></div>
    <div class="who"><b>Codex</b><span class="chip wait" id="st-codex">Not signed in</span>
     <button class="btn" id="b-codex" onclick="run('login','codex')">Sign in with ChatGPT</button>
-    <small>Reviews what Claude built, so a second model checks the work. Without it, Claude reviews.</small></div>
+    <small>Reviews every change Claude builds, so a second model checks the work. Required: Kiln does not build without it.</small></div>
    <pre class="log" id="log-claude"></pre><pre class="log" id="log-codex"></pre>
    <details id="code-box"><summary><svg class="i"><use href="#i-chev"/></svg>The Claude login asks for a code</summary><div class="inner">
     <div class="field-row"><div class="secret" style="flex:1"><input id="code" type="password" autocomplete="off" spellcheck="false" placeholder="Paste the code from the browser" aria-label="Login code"><button class="iconbtn" onclick="peek('code',this)" aria-label="Show the code"><svg class="i"><use href="#i-eye"/></svg></button></div>
@@ -260,10 +260,17 @@ input.err,textarea.err{border-color:var(--red);box-shadow:0 0 0 3px rgba(255,59,
    <span class="label">Repositories</span>
    <div id="repos"></div>
    <div class="row" style="margin-top:12px"><button class="btn" onclick="addRepo()"><svg class="i"><use href="#i-plus"/></svg>Add repository</button></div>
-   <label class="switch"><input type="checkbox" id="codex-rev"><span>Review with Codex<small>Needs the Codex sign-in from step 02.</small></span></label>
    <label class="label" for="twin">Your twin</label>
    <input id="twin" spellcheck="false" placeholder="you@example.com">
    <p class="hint">Your own chat email, if you want a twin: it reads your team's threads, picks up features and bug fixes, and takes over when you hand a thread to it. It speaks as your twin, never as you, and asks you before infra, design or contract changes. Leave empty for no twin. <code style="font:11.5px var(--mono)">@kiln twin pause</code> stops it for a while.</p>
+   <span class="label">Models</span>
+   <div class="row" style="gap:10px;flex-wrap:wrap">
+    <input id="m-build" list="claude-models" spellcheck="false" placeholder="Build: your Claude Code default" aria-label="Model for building">
+    <input id="m-chat" list="claude-models" spellcheck="false" placeholder="Chat: your Claude Code default" aria-label="Model for chat">
+    <input id="m-review" spellcheck="false" placeholder="Review: your Codex default" aria-label="Model for review">
+   </div>
+   <datalist id="claude-models"><option value="opus"><option value="sonnet"><option value="haiku"></datalist>
+   <p class="hint">Which model does which work. Build triages, plans, builds and reworks a task; chat answers people and runs twins; review is Codex's blind review. Empty uses the CLI's own default.</p>
    <label class="switch"><input type="checkbox" id="retro"><span>Weekly retro<small>Once a week, proposes changes to <code style="font:11.5px var(--mono)">.kiln/conventions.md</code> for patterns seen twice or more.</small></span></label>
   </section>
 
@@ -304,8 +311,8 @@ input.err,textarea.err{border-color:var(--red);box-shadow:0 0 0 3px rgba(255,59,
 const $=id=>document.getElementById(id), esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const ic=n=>`<svg class="i"><use href="#i-${n}"/></svg>`;
 const STEPS=[
- {file:'machine.check',title:'Machine check',lede:'Kiln needs git, a GitHub login, and OrbStack or Docker running its sandbox image.',
-  help:['Install anything marked missing, then press <b>Check again</b>.','<code>gh auth login</code> signs GitHub in.','The sandbox image builds once, in a few minutes.']},
+ {file:'machine.check',title:'Machine check',lede:'Kiln needs git, a GitHub login, and Claude Code signed in on this machine.',
+  help:['Install anything marked missing, then press <b>Check again</b>.','<code>gh auth login</code> signs GitHub in.','<code>claude</code> signs Claude Code in, if it is not yet.']},
  {file:'sign-in.auth',title:'Sign in',lede:'Sign in with your own Claude and ChatGPT subscriptions; Kiln uses no API keys. The login is saved on this machine in a file only you can read.',
   help:['Agents run in a container that cannot read your keychain, so the login is handed in from here.','One sign-in serves everyone you list in the next step.']},
  {file:'repos.toml',title:'People and repositories',lede:'Only the people listed can start work. A request names a repository, or Kiln asks which one.',help:[]},
@@ -324,7 +331,7 @@ function tabs(){
   b.classList.toggle('done',d);i==cur?b.setAttribute('aria-current','step'):b.removeAttribute('aria-current');p.className=i==cur?'cur':d?'done':''});
 }
 function done(i){if(!last)return false;
- return [last.checks.every(c=>c.ok),last.claude,!!$('people').value.trim()&&[...document.querySelectorAll('.rp')].some(e=>e.value.trim()),
+ return [last.checks.every(c=>c.ok),last.claude&&last.codex.signed_in,!!$('people').value.trim()&&[...document.querySelectorAll('.rp')].some(e=>e.value.trim()),
   [...document.querySelectorAll('#chat-fields input')].some(e=>e.value.trim()&&e.id!='f-port'),last.config_exists][i]}
 function go(i){if(i<0||i>=STEPS.length)return;cur=i;const s=STEPS[i];
  document.querySelectorAll('.step').forEach(e=>e.classList.toggle('on',+e.dataset.step==i));
@@ -366,7 +373,7 @@ function peek(id,b){const e=$(id);e.type=e.type=='password'?'text':'password';b.
 function body(){const fields={};for(const f of PLAT[plat].fields)fields[f.key]=$('f-'+f.key).value;
  return {people:$('people').value,repos:[...document.querySelectorAll('.repo')].map(r=>({path:r.querySelector('.rp').value,name:r.querySelector('.rn').value,
   description:r.querySelector('.rd').value,test_command:r.querySelector('.rt').value,log:r.querySelector('.rl').value})),platform:plat,fields,port:$('f-port').value,
-  codex:$('codex-rev').checked,retro:$('retro').checked,twin:$('twin').value}}
+  codex:true,retro:$('retro').checked,twin:$('twin').value,models:{build:$('m-build').value,chat:$('m-chat').value,review:$('m-review').value}}}
 function missing(){const b=body(),out=[];
  if(!b.people.trim())out.push(['People who may start work',2,'people']);
  if(!b.repos.some(r=>r.path.trim()))out.push(['A repository',2,'repos']);
@@ -380,7 +387,7 @@ function summary(){const m=missing();
  $('missing').innerHTML=m.length?'<b>Still missing</b>'+m.map(([t,st,f])=>`<button onclick="fix(${st},'${f}')">${esc(t)}<span>step ${String(st+1).padStart(2,'0')}</span></button>`).join(''):'';
  $('b-save').disabled=m.length>0;const b=body(),repos=b.repos.filter(r=>r.path.trim()),people=b.people.split(/[,\n]/).map(s=>s.trim()).filter(Boolean);
  const rows=[['Config',last?last.config:''],['People',people.length?people.join(', '):'none yet'],['Repos',repos.length?repos.map(r=>r.name||r.path.split('/').pop()).join(', '):'none yet'],
-  ['Chat',PLAT[plat].name+' on port '+b.port],['Reviewer',b.codex?'Codex':'Claude'],['Secrets',Object.keys(b.fields).filter(k=>PLAT[plat].fields.find(f=>f.key==k).secret&&b.fields[k].trim()).length+' to save, masked'],
+  ['Chat',PLAT[plat].name+' on port '+b.port],['Reviewer','Codex'],['Secrets',Object.keys(b.fields).filter(k=>PLAT[plat].fields.find(f=>f.key==k).secret&&b.fields[k].trim()).length+' to save, masked'],
   ['Logs',repos.filter(r=>r.log.trim()).map(r=>r.log.trim().split('/').pop()).join(', ')||'none watched'],
   ...(last&&last.config_exists?[['Note','Saving replaces the existing file; the old one is kept next to it as .bak']]:[])];
  $('summary').innerHTML=rows.map(([k,v])=>`<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}
@@ -410,10 +417,11 @@ async function recheck(){checking=true;const s=await api.status();checking=false
 async function refresh(){if(!checking)paint(await api.jobs(),false)}
 function paint(s,full){
  if(full){last=s;
-  const NAME={git:'git',gh:'GitHub login',sandbox:'Sandbox',Claude:'Claude sign-in'};
+  const NAME={git:'git',gh:'GitHub login',sandbox:'Sandbox',agents:'Claude Code',Claude:'Claude sign-in',skills:'Kiln skills'};
   $('checks').innerHTML=s.checks.map(c=>{const key=c.what.split(/[\s:,]/)[0],i=c.what.indexOf(': ');
    const detail=i>0?c.what.slice(i+2):c.ok?'Found on this machine':c.what;
    return `<div class="item"><b>${esc(NAME[key]||key)}</b><span class="chip ${c.ok?'ok':'bad'}">${c.ok?'Ready':'Missing'}</span><small>${esc(detail)}</small></div>`}).join('');
+  $('b-build').hidden=s.runtime==='host';  // agents run on this machine: no image to build
   chip($('st-claude'),s.claude?'ok':'wait',s.claude?'Signed in':'Not signed in');
   chip($('st-codex'),s.codex.signed_in?'ok':s.codex.installed?'wait':'bad',s.codex.signed_in?'Signed in':s.codex.installed?'Not signed in':'Not installed');
   $('b-codex').disabled=!s.codex.installed;if(!s.codex.installed)$('b-codex').title='npm install -g @openai/codex'}
@@ -428,7 +436,7 @@ function paint(s,full){
 
 window.addEventListener('pywebviewready',async()=>{PLAT=await api.platforms();const c=await api.current();
  if(c&&c.platform&&PLAT[c.platform])plat=c.platform;(c&&c.repos&&c.repos.length?c.repos:[{}]).forEach(addRepo);seg();
- if(c&&c.people!==undefined){$('people').value=c.people||'';$('twin').value=c.twin||'';$('codex-rev').checked=c.reviewer=='codex';$('retro').checked=!!c.retro;
+ if(c&&c.people!==undefined){$('people').value=c.people||'';$('twin').value=c.twin||'';for(const k of ['build','chat','review'])$('m-'+k).value=(c.models||{})[k]||'';$('retro').checked=!!c.retro;
   for(const[k,v]of Object.entries(c.fields||{}))if($('f-'+k))$('f-'+k).value=v;if($('f-port'))$('f-port').value=c.port||'8080'}
  go(0);await recheck();checkUpdate();setInterval(checkUpdate,6*3600e3);
  let ended=new Set();setInterval(async()=>{await refresh();const now=new Set(Object.entries(last&&last.jobs||{}).filter(([,j])=>!j.running).map(([k])=>k));

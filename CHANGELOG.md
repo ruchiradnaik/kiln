@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.5.3 (2026-12-20)
+
+1.5.2 was a version bump only; 1.5.3 carries everything below.
+
+- **Your own Claude Code and Codex** (`agent_runtime = "host"`, the default): agents run from your install, in the task's worktree,
+  with your login, settings, plugins and MCP servers. No Docker or OrbStack needed; `agent_runtime = "sandbox"` keeps the container.
+  Kiln's secrets never reach the agent, and `git push`, `gh pr merge`, `gh pr ready`, `gh pr review` and `gh api` are denied as tools.
+- **The Kiln skills are a Claude Code plugin**: setup installs `kiln@kiln` from the kiln marketplace; anyone can install it by hand
+  (`claude plugin marketplace add ruchiradnaik/kiln`, then `claude plugin install kiln@kiln`). Prompts name a skill instead of pasting it.
+- **One session per task** (SAFETY.md rule 11: Project, Feature, Task, Session, Worktree): the new `kiln:work` skill takes a request from
+  triage through clarify, spec, split, plan and a test-first build in one Claude Code session, resumed for every rework round and only in
+  the task's own worktree. Each task records its feature, a SUMMARY (requirements, decisions, done, open), its kind and its context
+  size. A split gives every part its own session and worktree under the same feature.
+- **Kiln keeps only what must not rest on a skill**: the gate on the real diff, the checks, locks on the files really changed, the blind
+  review, the rework cap and the draft PR.
+- **Codex is the only reviewer**: it is required at setup; `reviewer_agent` accepts only `"codex"`. The review skill is Codex's and is not
+  in the plugin.
+- **Models per kind of work**: `[models]` with `build`, `chat` and `review`, also in the setup window.
+- **Recovery and compaction**: a task Kiln stopped mid-way continues at start-up in its own session, or goes to a person; a session past
+  150k tokens of context is compacted before its next stage, keeping requirements, decisions and open issues.
+- **Worktree retention**: a merged or closed task's worktree is removed after `worktree_retention_days` (7), and only when nothing in it is
+  uncommitted or exists on no remote; no more forced removal on merge.
+- **Updates show within 30 minutes**: the Kiln window asks GitHub when it opens and every 30 minutes, shows *Update* at the top
+  right and raises one desktop notification per release; `kiln serve` checks hourly instead of daily.
+- **Old threads find their project**: a thread from before projects is filed under the repo its conversation works in.
+- **Fixed**: a run on this machine read Kiln's own stdin (the desktop app's bridge pipe); PR review comments said "Codex review" when
+  Claude reviewed.
+
 ## 1.5.1 (2026-12-20)
 
 - **Settings works in the desktop app**: Tauri added hashes to the pages' script and style policy, which switches off inline

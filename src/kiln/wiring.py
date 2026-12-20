@@ -20,7 +20,7 @@ from .github import hostrun
 from .knowledge import conventions_for
 from .pipeline import Deps, Pipeline
 from .service import Service
-from .tasks import State, TaskStore
+from .tasks import FINAL, State, TaskStore
 from .triggers import parse_command
 from .worktrees import Worktrees
 
@@ -129,6 +129,11 @@ def tick(
         if t.state is State.PLANNED and t.parked:
             if pipeline_for(t.repo).resume_parked(t).state is not State.PLANNED:
                 out.append(f"{t.id}: resumed")
+    keep = cfg.worktree_retention_days * 86400
+    for t in store.all():  # retention: a merged or closed task's worktree, once it is old enough and nothing in it is unsaved
+        if t.state in (State.MERGED, State.CLOSED) and t.worktree and Path(t.worktree).is_dir() and now() - t.updated >= keep:
+            if pipeline_for(t.repo).clean(t):
+                out.append(f"{t.id}: worktree removed")
     for s in schedule.due(cfg.schedules, store.all(), now()):
         ev = schedule.retro_evidence(store.all(), audit) if s.name == "retro" else ""
         trig = schedule.trigger_for(s, now(), ev)
@@ -145,6 +150,11 @@ def tick(
             pipeline_for(inc.source.repo).start(inc.trigger(platform.ops("incident"), inc.source.window_s))
             out.append(f"incident opened: {inc.key}")
     return out
+
+
+def recover(store: TaskStore, pipeline_for) -> list[str]:
+    """At start-up: every task Kiln was still working on when it stopped continues in its own session, or goes to a person."""
+    return [f"{t.id}: {pipeline_for(t.repo).recover(t).state.value}" for t in store.all() if t.running and t.state not in FINAL]
 
 
 def update_notice(platform, notice: updates.Notice, m=None) -> None:
@@ -168,6 +178,9 @@ def serve(cfg_path: str, poll_s: int = 60) -> int:
         update_notice(platform, notice, m)
 
     if platform.name == "local":  # nothing listens: read the person's messages from the chat tables the Kiln app writes
+        platform.adapter.refile(
+            lambda th: getattr(service._load(f"local:local:{th}"), "repo", "")
+        )  # threads from before projects
         pool = inbound.LoudPool(max_workers=1)
     else:
         server = inbound.serve(platform, handle)
@@ -188,6 +201,7 @@ def serve(cfg_path: str, poll_s: int = 60) -> int:
             )  # the one worker: nothing else writes state
             pool.submit(update_notice, platform, notice)
 
+    pool.submit(recover, store, pipeline_for)  # first, before any new work
     threading.Thread(target=loop, daemon=True).start()
     if platform.name != "local":
         print(

@@ -29,8 +29,8 @@ def hostrun(argv: list[str], cwd: str) -> tuple[int, str]:
 class GhPublisher:
     """Commit the worktree as Kiln, push the task branch, open a DRAFT PR. Ready-for-review and merge are a person's."""
 
-    def __init__(self, run: Run, base: str):
-        self.run, self.base = run, base
+    def __init__(self, run: Run, base: str, reviewer: str = "codex"):
+        self.run, self.base, self.reviewer = run, base, reviewer
 
     def _ok(self, argv: list[str], cwd: str) -> str:
         rc, out = self.run(argv, cwd)
@@ -62,7 +62,9 @@ class GhPublisher:
         task.head = self._ok(["git", "rev-parse", "HEAD"], wt).strip()
 
     def post_review(self, task: Task, rev, round_no: int) -> None:
-        self._ok(["gh", "pr", "review", task.pr_url, "--comment", "--body", review_body(rev, round_no)], task.worktree)
+        self._ok(
+            ["gh", "pr", "review", task.pr_url, "--comment", "--body", review_body(rev, round_no, self.reviewer)], task.worktree
+        )
 
     def unresolved(self, task: Task) -> list[str]:
         owner, name, number = pr_parts(task.pr_url)
@@ -88,7 +90,7 @@ class GhPublisher:
         }
 
 
-REVIEWER = "Codex review"  # T9: the bot posts, every comment says whose review it is
+REVIEWER = "Codex review"  # T9: the bot posts, every comment says whose review it is (`reviewer_agent`)
 
 UNRESOLVED = """query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) {
   reviewThreads(first: 100) { nodes { isResolved comments(first: 1) { nodes { author { login } path body } } } }
@@ -102,9 +104,10 @@ def pr_parts(url: str) -> tuple[str, str, str]:
     return m.group(1), m.group(2), m.group(3)
 
 
-def review_body(rev, round_no: int) -> str:
+def review_body(rev, round_no: int, reviewer: str = "codex") -> str:
     rows = [f"- `{f.id}` **{f.severity}** `{f.file or '-'}`: {f.summary}" for f in rev.findings] or ["No findings."]
-    return f"**{REVIEWER}**, round {round_no}: {rev.verdict}\n\n" + "\n".join(rows) + "\n\n_Posted by Kiln bot for the reviewer._"
+    who = REVIEWER if reviewer == "codex" else f"{reviewer.capitalize()} review"
+    return f"**{who}**, round {round_no}: {rev.verdict}\n\n" + "\n".join(rows) + "\n\n_Posted by Kiln bot for the reviewer._"
 
 
 def _bot(login: str) -> bool:

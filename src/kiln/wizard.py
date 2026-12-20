@@ -22,7 +22,17 @@ def webhook_env(space: str) -> str:
 
 
 # What the window writes. Everything else in an existing file (hand-written settings, [[logs]] extras, [incidents], schedules) is kept.
-MANAGED_TOP = {"triggerers", "max_rework_rounds", "reviewer_agent", "chat_platform", "twins", "repos", "logs", "schedule"}
+MANAGED_TOP = {
+    "models",
+    "triggerers",
+    "max_rework_rounds",
+    "reviewer_agent",
+    "chat_platform",
+    "twins",
+    "repos",
+    "logs",
+    "schedule",
+}
 MANAGED_REPO = {"path", "description", "test_command"}
 MANAGED_CHAT = {
     "gchat": {"port", "public_url", "audience", "ops_space", "webhooks"},
@@ -74,7 +84,7 @@ def render(a: dict, keep: dict | None = None) -> str:
         "# Written by the kiln setup UI. Operator settings: nothing here can be changed by an agent or a chat message (SAFETY.md rule 6).",
         f"triggerers = {json.dumps(a['triggerers'])}  # who may start work (chat email; Teams: Entra object id); empty means nobody",
         f"max_rework_rounds = {int(keep.get('max_rework_rounds', 3))}",
-        f"reviewer_agent = {_q(a['reviewer'])}  # a different model family than the implementer reviews",
+        'reviewer_agent = "codex"  # Codex reviews: a different model family than Claude, which builds',
         f"chat_platform = {_q(plat)}",
     ]
     if a.get("twins"):
@@ -91,6 +101,11 @@ def render(a: dict, keep: dict | None = None) -> str:
             if k not in MANAGED_TOP and not (k == "reviewer_model" and a.get("reviewer_model")) and not _is_tables(v)
         }
     )
+    if models := {
+        k: str(v).strip() for k, v in (a.get("models") or {}).items() if k in ("build", "chat", "review") and str(v).strip()
+    }:
+        out += ["", "[models]  # which model does which work; a missing one is the CLI's own default",
+                *(f"{k} = {_q(v)}" for k, v in models.items())]  # fmt: skip
     old_repos = keep.get("repos", {})
     for r in a["repos"]:
         out += ["", f"[repos.{_key(r['name'])}]", f"path = {_q(r['path'])}", f"description = {_q(r['description'])}"]
@@ -193,23 +208,39 @@ def current(keep: dict) -> dict:
         "platform": plat,
         "fields": fields,
         "port": str(c.get("port", 8080)),
-        "reviewer": keep.get("reviewer_agent", "claude"),
+        "reviewer": "codex",
+        "models": dict(keep.get("models", {})),
         "twin": (keep.get("twins") or [""])[0],
         "retro": any(s.get("name") == "retro" for s in keep.get("schedule", [])),
     }
 
 
-def checks(env=None, which=shutil.which, execute=subprocess.run) -> list[tuple[bool, str]]:
+def checks(env=None, which=shutil.which, execute=subprocess.run, runtime: str = "host") -> list[tuple[bool, str]]:
+    """`runtime` host checks for Claude Code on this machine and its own login; sandbox for the container and the token."""
+    from . import hostagent
+
     env = os.environ if env is None else env
     gh = which("gh") and execute(["gh", "auth", "status"], capture_output=True, text=True, check=False).returncode == 0
     try:
-        engine_ok, engine = runner.check(execute=execute, which=which, env=env)
+        if runtime == "host":
+            engine_ok, engine = hostagent.check(env, execute, which)
+        else:
+            engine_ok, engine = runner.check(execute=execute, which=which, env=env)
     except Exception as exc:  # noqa: BLE001 - a missing engine is a finding, not a crash
         engine_ok, engine = False, str(exc)
-    claude = runner.reviewer_auth("claude", env)
-    return [
+    claude = hostagent.signed_in(env, execute, which) if runtime == "host" else runner.reviewer_auth("claude", env)
+    out = [
         (bool(which("git")), "git"),
         (bool(gh), "gh, logged in (gh auth login)" if not gh else "gh is logged in"),
-        (engine_ok, f"sandbox: {engine}"),
+        (engine_ok, f"{'agents' if runtime == 'host' else 'sandbox'}: {engine}"),
         (bool(claude), f"Claude sign-in: {claude or 'not yet'}"),
     ]
+    if runtime == "host":
+        have = engine_ok and hostagent.skills_installed(execute)
+        out.append(
+            (
+                have,
+                f"skills: {'the kiln plugin is installed in Claude Code' if have else 'installing the kiln plugin (claude plugin install kiln@kiln)'}",
+            )
+        )
+    return out

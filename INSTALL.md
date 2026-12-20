@@ -4,8 +4,8 @@
 machine that runs Kiln. One Claude sign-in and one Codex sign-in belong to that install, and everyone in `triggerers` shares them
 (their own accounts are never touched). Check your plan's terms allow a shared service before you rely on this.
 
-Kiln is a Python package you run yourself, for one developer or a whole team. It keeps your code on your machines: agents run in a
-local Docker sandbox, and the only services it talks to are your git host, your chat platform (Google Chat, Slack or Microsoft Teams), and the model APIs.
+Kiln is a Python package you run yourself, for one developer or a whole team. It keeps your code on your machines: agents are your own
+Claude Code and Codex, run on this machine in a git worktree per task, and the only services it talks to are your git host, your chat platform (Google Chat, Slack or Microsoft Teams), and the model APIs.
 
 **Status (v1.0.0):** run live end to end on macOS with OrbStack and Google Chat: a question answered in chat, a build request taken
 from chat to a draft PR, and a log incident fixed through a Codex review to a draft PR. Slack and Teams pass their tests but have not
@@ -17,9 +17,9 @@ been run live yet. Windows (1.0.1) and Linux are installed and tested on every c
 |---|---|
 | git | `git --version`. Python 3.13 comes with the install (uv fetches it); so does pywebview, which draws the setup window |
 | GitHub access for pushing and opening PRs | `gh auth login` once |
-| OrbStack (macOS), Docker Desktop (Windows) or Docker, running | the setup wizard checks it and builds the sandbox image for you |
-| Claude Code installed | `npm install -g @anthropic-ai/claude-code` |
-| Codex installed (recommended: a second model reviews) | `npm install -g @openai/codex`. No Codex? Claude reviews instead |
+| Claude Code installed | `npm install -g @anthropic-ai/claude-code`. The wizard installs the Kiln skills into it (the `kiln@kiln` plugin) |
+| Codex installed | `npm install -g @openai/codex`. Required: Codex reviews every change |
+| OrbStack, Docker Desktop or Docker (optional) | only for `agent_runtime = "sandbox"`, which runs agents in a network-isolated container |
 | A chat platform (optional) | Google Chat, Slack or Microsoft Teams, and rights to create an app there. Without one, the Kiln app is the chat |
 
 ## 2. Install and open the setup wizard
@@ -34,7 +34,7 @@ On Windows 10 or 11, in PowerShell ([read it first](docs/install.ps1)):
 powershell -ExecutionPolicy ByPass -c "irm https://kiln.ruchiradnaik.dev/install.ps1 | iex"
 ```
 
-It does the same with no administrator rights and adds Kiln to the Start menu. Agents run in Docker Desktop (WSL 2 backend); the
+It does the same with no administrator rights and adds Kiln to the Start menu. With `agent_runtime = "sandbox"`, agents run in Docker Desktop (WSL 2 backend); the
 setup wizard checks for it. If the Claude sign-in button cannot capture the token on Windows, use *Paste a token instead*.
 
 The script ([read it first](docs/install.sh); it is short) installs [uv](https://docs.astral.sh/uv/) if you have no uv, installs the
@@ -56,13 +56,14 @@ audit log, worktrees, saved sign-ins) to `.kiln-state/` next to it.
 no server, no open port and nothing loaded from the network). Everything else happens there; you type nothing more in a
 terminal, and no credential is typed into a browser page of ours:
 
-1. **This machine:** git, GitHub, sandbox. One button builds the sandbox image.
+1. **This machine:** git, GitHub, Claude Code and its sign-in. It installs the Kiln skills into your Claude Code
+   (`claude plugin marketplace add ruchiradnaik/kiln`, `claude plugin install kiln@kiln`); the output is in console.log.
 2. **Sign in:** *Sign in with Claude* and *Sign in with ChatGPT* open each product's own browser login. Kiln captures the
-   result and saves it on this machine in `.kiln-state/sign-in.env` (mode 0600, ignored by git). Nobody copies a token. Why a saved login
-   at all: agents run in a container, which cannot read your Mac's keychain, so the login has to be handed in. If the sign-in does not
+   result and saves it on this machine in `.kiln-state/sign-in.env` (mode 0600, ignored by git). Nobody copies a token. Your Claude Code's own login works too;
+   the saved token is what the sandbox runtime needs, since a container cannot read your Mac's keychain. If the sign-in does not
    work, the window has a masked paste box as a fallback.
-3. **People and repositories:** who may start work, which repos Kiln knows, a log file per repo to watch (self-healing), whether Codex
-   reviews, your twin, a weekly retro.
+3. **People and repositories:** who may start work, which repos Kiln knows, a log file per repo to watch (self-healing), your twin, a
+   weekly retro, and the models: `build` (the session that does the task), `chat` and `review` (Codex). Empty uses the CLI's default.
 4. **Chat:** pick This computer (no chat app: the Kiln app is the chat; after setup, opening Kiln opens the chat, and *Settings* in it brings these screens back), Google Chat, Slack or Teams. The window shows the steps for that platform next to the fields; secret fields are masked. Secrets (webhook URL, signing
    secret, bot token, app password) go to the same 0600 file, never into `kiln.toml`.
 5. **Save and start:** Save stays disabled while anything required is missing, and lists what. It writes `kiln.toml` (an existing file
@@ -90,7 +91,7 @@ email Slack has for them; Teams identifies people by Entra object id (not email)
 
 ## 4. Run it
 
-In the chat, talk to `@kiln` in plain words: it is Claude Code in your repo (sandboxed, in a worktree of its own per conversation). Ask
+In the chat, talk to `@kiln` in plain words: it is your Claude Code in your repo, in a worktree of its own per conversation. Ask
 it anything, ask it to change code, and ask it to open a PR when the change is ready. Each conversation (a thread, or the space's main
 chat) keeps one worktree, named after the request (`.kiln-state/wt/<repo>/fix-cart-shipping-3f9a`), and resumes one Claude Code
 session, so later replies are quick. A PR or a hard stop ends it; `@kiln new: ...` starts over; a day of quiet starts a fresh
@@ -106,7 +107,7 @@ ExecStart=%h/.local/bin/kiln -c %h/.kiln/kiln.toml serve
 Restart=on-failure
 ```
 
-On macOS use a launchd agent with the same command. `kiln doctor` checks the repo, sandbox and both sign-ins.
+On macOS use a launchd agent with the same command. `kiln doctor` checks the repo, Claude Code (or the sandbox) and both sign-ins.
 
 ## 5. Solo or team
 
@@ -121,7 +122,8 @@ On macOS use a launchd agent with the same command. `kiln doctor` checks the rep
 | Symptom | Look at |
 |---|---|
 | The page says not signed in | press the sign-in button again; a Codex login that is months old needs doing again |
-| A task escalates with "triage failed" or the agent errors | `kiln diagnose <task>`; `~/.kiln/sandbox/blocked.log` lists any host the proxy refused |
+| A task escalates with "the implement session failed" or the agent errors | `kiln diagnose <task>`; with the sandbox, `~/.kiln/sandbox/blocked.log` lists any host the proxy refused |
+| Kiln stopped while a task was running | nothing: at start-up it continues the task in its own session and worktree, or hands it to a person |
 | Chat messages never arrive | the app's endpoint URL, then Kiln's stderr; a 401 means the audience, signing secret or app id does not match |
 | Nothing posts back | the webhook (Google Chat) or bot token (Slack) or client secret (Teams), and that the app is in the space or team |
 
@@ -137,7 +139,7 @@ right-click, Open (macOS) or *More info, Run anyway* (Windows). The app starts t
 
 Upgrade: when a new release is out, the setup window shows *Update to vX.Y.Z* at the top right and Kiln says so once in chat
 (the This computer chat gets an *Update now* button; other chats hear it the next time they talk to Kiln). Press it: Kiln installs the release and reopens (and starts again if it was running). Or run `kiln update`,
-or the install command again. Then press *Build sandbox image* again. The check only asks GitHub for the latest release tag.
+or the install command again. Refresh the Kiln skills with `claude plugin marketplace update kiln`. With the sandbox runtime, press *Build sandbox image* again. The check only asks GitHub for the latest release tag.
 
 Remove: `uv tool uninstall kiln`, delete `~/Applications/Kiln.app` (macOS) or `~/.local/share/applications/kiln.desktop` (Linux),
 delete `~/.kiln/` (settings, state, saved sign-ins), and remove the chat app from your workspace.

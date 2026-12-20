@@ -255,7 +255,9 @@ def test_saving_over_a_hand_written_config_keeps_what_the_window_does_not_show_a
     old = HAND.format(repo=(tmp_path / "repo").as_posix())
     (tmp_path / "kiln.toml").write_text(old)
     form = desktop.Bridge(a).current()
-    assert form["people"] == "old@x.io" and form["platform"] == "gchat" and form["reviewer"] == "claude"
+    assert (
+        form["people"] == "old@x.io" and form["platform"] == "gchat" and form["reviewer"] == "codex"
+    )  # Codex only, whatever was saved
     assert form["repos"] == [{"path": (tmp_path / "repo").as_posix(), "name": "api", "description": "the API",
                               "test_command": "python -m pytest -q", "log": "/var/log/api.jsonl"}]  # fmt: skip
     assert form["fields"] == {"public_url": "https://hub.x", "audience": "123", "space": "S1"} and form["port"] == "8080"

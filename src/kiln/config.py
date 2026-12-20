@@ -33,6 +33,12 @@ def default_config(env=None, cwd: Path | None = None, home: Path | None = None) 
     return str(home / ".kiln" / "kiln.toml")
 
 
+# The kinds of work a model is chosen for. build: the session that triages, plans, builds and reworks a task (Claude Code); chat: talking
+# with a person, twins and reading threads (Claude Code); review: the blind review (Codex).
+MODEL_KINDS = ("build", "chat", "review")
+CHAT_ROLES = ("chat", "twin", "intake", "persona")
+
+
 @dataclass(frozen=True)
 class Scope:
     max_files: int = 15
@@ -87,8 +93,17 @@ class Config:
     test_command: tuple[
         str, ...
     ] = ()  # e.g. ("pytest", "-q"): when set, a bug fix must add tests that are red without it and green with it
-    reviewer_agent: str = "claude"  # "codex" reviews with a different model family than the implementer (OPEN_QUESTIONS Q5)
+    reviewer_agent: str = (
+        "codex"  # Codex is the only reviewer: a different model family than Claude, which builds (OPEN_QUESTIONS Q5)
+    )
     reviewer_model: str | None = None
+    models: dict = field(
+        default_factory=dict
+    )  # [models] build / chat / review: which model does which kind of work ("" = the CLI's own)
+    worktree_retention_days: int = (
+        7  # a merged or closed task's worktree is removed after this long, and only if nothing is unsaved
+    )
+    agent_runtime: str = "host"  # host: own Claude Code and Codex (hostagent.py); sandbox: the container
     chat_platform: str = "gchat"
     vcs: str = "github"  # where PRs live: github (azure and bitbucket are planned, vcs.py)
     repos: dict[str, RepoCfg] = field(default_factory=dict)  # name -> repo; empty means just `repo`, named "default"
@@ -153,9 +168,13 @@ def load(path: str | Path) -> Config:
             raise ConfigError("[[logs]] needs a path and a threshold of 1 or more")
         if x.get("repo") and x["repo"] not in raw.get("repos", {}):
             raise ConfigError(f"[[logs]] repo {x['repo']!r} is not a [repos.<name>]")
-    agent = raw.get("reviewer_agent", "claude")
-    if agent not in ("claude", "codex"):
-        raise ConfigError("reviewer_agent must be claude or codex")
+    agent = raw.get("reviewer_agent", "codex")
+    if agent != "codex":
+        raise ConfigError('reviewer_agent must be "codex": Codex is the only reviewer (sign in with `codex login`)')
+    if set(raw.get("models", {})) - set(MODEL_KINDS):
+        raise ConfigError(f"[models] takes only {', '.join(MODEL_KINDS)}")
+    if raw.get("agent_runtime", "host") not in ("host", "sandbox"):
+        raise ConfigError("agent_runtime must be host or sandbox")
     return Config(
         repo=(base / raw["repo"]).resolve() if "repo" in raw else next(iter(repos.values())).path,
         state_dir=(base / raw.get("state_dir", state_dir_name(base))).resolve(),
@@ -170,6 +189,9 @@ def load(path: str | Path) -> Config:
         test_command=tuple(raw.get("test_command", ())),
         reviewer_agent=agent,
         reviewer_model=raw.get("reviewer_model"),
+        agent_runtime=raw.get("agent_runtime", "host"),
+        worktree_retention_days=int(raw.get("worktree_retention_days", 7)),
+        models={k: str(v) for k, v in raw.get("models", {}).items() if str(v).strip()},
         chat_platform=raw.get("chat_platform", "gchat"),
         vcs=raw.get("vcs", "github"),
         repos=repos,

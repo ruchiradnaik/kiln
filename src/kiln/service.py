@@ -329,6 +329,8 @@ class Service:
         project = getattr(self.adapter, "project", None)  # the Kiln app files each thread under a project (a repo)
         filed = project(msg.thread) if project else ""
         convo.repo = named or convo.repo or route(text, self.cfg) or (filed if filed in self.cfg.registry() else "")
+        if convo.repo and not filed and (file := getattr(self.adapter, "file", None)):
+            file(msg.thread, convo.repo)  # the app lists the thread under the project Kiln works in
         if not convo.repo:
             self._save(convo)
             return say(question(self.cfg))
@@ -404,4 +406,5 @@ class Service:
         else:
             text = f"{task.request}\n\nKiln asked:\n{detail}\n\nAnswer from {msg.user}:\n{answer}"
         self.audit.append("task.resumed", task.id, from_login(msg.user), key=key)
-        self.pipeline_for(task.repo).start(Trigger("chat", key, text, from_login(msg.user), task.trigger["thread"], task.repo))
+        trig = Trigger("chat", key, text, from_login(msg.user), task.trigger["thread"], task.repo)
+        self.pipeline_for(task.repo).start(trig, task.feature)  # a new execution of the same feature: a fresh session (rule 11)

@@ -90,6 +90,18 @@ class Worktrees:
         finally:
             self.git("worktree", "remove", "--force", str(tmp), check=False)
 
-    def remove(self, task_id: str) -> None:
-        """Drop the worktree directory; the branch stays (the PR needs it)."""
-        self.git("worktree", "remove", "--force", str(self.path(task_id)))
+    def remove_if_safe(self, task_id: str) -> str:
+        """Drop a finished task's worktree; the branch stays (the PR needs it). Returns "" when it is gone, else why it is kept: never
+        with uncommitted changes, never with commits that are on no remote (rule 11). No --force: git refuses anything else."""
+        wt = self.path(task_id)
+        if not wt.is_dir():
+            return ""
+        if self.git("status", "--porcelain", cwd=wt, check=False).strip():
+            return "uncommitted changes"
+        if not self.git("branch", "-r", "--contains", "HEAD", cwd=wt, check=False).strip():
+            return "commits that are on no remote"
+        try:
+            self.git("worktree", "remove", str(wt))
+        except WorktreeError as exc:
+            return str(exc)
+        return ""

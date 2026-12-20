@@ -14,7 +14,7 @@ from .triage import wrap_untrusted
 
 SEVERITIES = ("blocker", "major", "minor", "nit")
 BLOCKING = {"blocker", "major"}
-SKILLS = Path(__file__).resolve().parent / "skills"
+SKILLS = Path(__file__).resolve().parent / "codex_skills"  # the reviewer's skill is Codex's: not in the kiln plugin for Claude
 
 
 class ReviewError(ValueError):
