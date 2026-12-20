@@ -221,6 +221,11 @@ class SqlChat:
             rows = c.execute("SELECT id, title, last, project FROM chat_threads ORDER BY last DESC LIMIT ?", (limit,)).fetchall()
         return [{"id": i, "title": t, "last": last, "project": p or ""} for i, t, last, p in rows]
 
+    def file(self, thread: str, project: str) -> None:
+        """File a thread with no project under one: a thread from before projects, or one Kiln found the repo for."""
+        with self.db.tx() as c:
+            c.execute("UPDATE chat_threads SET project = ? WHERE id = ? AND (project IS NULL OR project = '')", (project, thread))
+
     def project(self, thread: str) -> str:
         with self.db.tx() as c:
             row = c.execute("SELECT project FROM chat_threads WHERE id = ?", (thread,)).fetchone()

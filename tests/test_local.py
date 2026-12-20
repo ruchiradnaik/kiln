@@ -61,8 +61,8 @@ def test_the_chat_window_can_chat_and_update_and_nothing_else(tmp_path):
     chat, opened, notes = local.store(tmp_path), [], []
     b = chatwin.ChatBridge(None, chat, "me@x.io", notify=lambda t, x: notes.append((t, x)) or True, open_url=opened.append)
     assert {m for m in dir(b) if not m.startswith("_")} == {
-        "me", "projects", "attach", "threads", "messages", "since", "send", "open_url", "notify", "settings", "update", "update_job",
-        "relaunch",
+        "me", "projects", "attach", "threads", "messages", "since", "send", "open_url", "notify", "settings", "update", "update_check",
+        "update_job", "relaunch",
     }  # fmt: skip
     assert b.send("1", "fix it") == {"ok": True} and chat.messages("1")[0] | {"at": 0} == {
         "seq": 1, "thread": "1", "author": "me@x.io", "kind": "text", "text": "@kiln fix it", "at": 0,
@@ -214,3 +214,12 @@ def test_the_sandbox_mounts_a_threads_attachments_read_only(tmp_path):
     eng = containers.get_engine("docker", which=lambda n: "/bin/docker", execute=lambda *a, **k: done)
     argv = runner.run_argv(eng, "box", "net", "chat", tmp_path, "10.0.0.2", None, ["claude"], uploads=tmp_path / "up")
     assert f"{tmp_path / 'up'}:/uploads:ro" in " ".join(argv)
+
+
+def test_a_thread_with_no_project_is_filed_under_the_repo_kiln_works_in(tmp_path):
+    chat = local.store(tmp_path)
+    chat.post("old", "me@x.io", "hi")  # from before projects: no project
+    chat.post("new", "me@x.io", "hi", project="portfolio")
+    adapter = local.LocalAdapter(chat)
+    adapter.refile(lambda th: {"old": "grok-bot", "new": "other"}.get(th, ""))
+    assert {t["id"]: t["project"] for t in chat.threads()} == {"old": "grok-bot", "new": "portfolio"}  # a filed thread stays put

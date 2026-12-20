@@ -75,6 +75,15 @@ class LocalAdapter:
     def project(self, thread: str) -> str:
         return self.chat.project(thread)
 
+    def file(self, thread: str, project: str) -> None:
+        self.chat.file(thread, project)
+
+    def refile(self, repo_of) -> None:
+        """Threads with no project, filed under the repo their conversation already works in (`repo_of(thread)`)."""
+        for t in self.chat.threads(limit=10_000):
+            if not t["project"] and (repo := repo_of(t["id"])):
+                self.chat.file(t["id"], repo)
+
     def uploads(self, thread: str) -> Path | None:
         """The folder of files the person attached in this thread, if any (mounted read-only at /uploads for Claude Code)."""
         folder = uploads_dir(self.chat, thread)

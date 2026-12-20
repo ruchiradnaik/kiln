@@ -1,7 +1,7 @@
 """Updates: is a newer Kiln released, and install it by running the installer for that release (the engine and the desktop app).
 
 The check asks GitHub for the latest release and sends nothing about this machine or its people. It runs when the setup window opens
-(and every 6 hours while it is open) and at most once a day in `kiln serve`, which says it once per release in chat: unasked in the ops
+(and every 6 hours while it is open) when the chat window opens and every 30 minutes, and at most once an hour in `kiln serve`, which says it once per release in chat: unasked in the ops
 thread when there is one (the local chat always has one), else to each person in the thread where they next talk to Kiln.
 
 On Windows a running kiln.exe cannot be replaced, so the install starts in its own process after Kiln exits.
@@ -23,6 +23,7 @@ from . import __version__, net
 REPO = "ruchiradnaik/kiln"
 LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
 DAY = 86_400
+CHECK_EVERY = 3_600  # `kiln serve` asks GitHub at most this often: a release reaches chat within the hour
 SITE = "https://kiln.ruchiradnaik.dev"
 WINDOWS = os.name == "nt"  # a constant, so tests can take the other path without faking os.name (pathlib reads it)
 
@@ -107,7 +108,7 @@ def run(out=print, fetch=_fetch, call=subprocess.call, spawn=subprocess.Popen) -
 
 class Notice:
     """For `kiln serve`: the line to add when a person talks to Kiln and a newer release is out. Each person hears it once per release;
-    GitHub is asked at most once a day. State: {"checked": time, "latest": tag, "told": {tag: [person, ...]}}."""
+    GitHub is asked at most once an hour. State: {"checked": time, "latest": tag, "told": {tag: [person, ...]}}."""
 
     def __init__(self, path: Path, fetch=_fetch, now=time.time):
         self.path, self.fetch, self.now = Path(path), fetch, now
@@ -117,7 +118,7 @@ class Notice:
             self.state = {}
 
     def for_person(self, person: str) -> str:
-        if "checked" not in self.state or self.now() - self.state["checked"] >= DAY:
+        if "checked" not in self.state or self.now() - self.state["checked"] >= CHECK_EVERY:
             self.state["checked"], self.state["latest"] = self.now(), latest(self.fetch) or self.state.get("latest", "")
             self._save()
         tag = self.state.get("latest", "")

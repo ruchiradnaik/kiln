@@ -93,6 +93,10 @@ class ChatBridge:
     def settings(self) -> dict:
         return self._bridge.settings()
 
+    def update_check(self) -> dict:
+        """Asks GitHub now (the page does when it opens and every 30 minutes), so a release shows without waiting for `kiln serve`."""
+        return self._bridge.update_check()
+
     def update(self) -> dict:
         return self._bridge.update()
 

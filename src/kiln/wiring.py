@@ -178,6 +178,9 @@ def serve(cfg_path: str, poll_s: int = 60) -> int:
         update_notice(platform, notice, m)
 
     if platform.name == "local":  # nothing listens: read the person's messages from the chat tables the Kiln app writes
+        platform.adapter.refile(
+            lambda th: getattr(service._load(f"local:local:{th}"), "repo", "")
+        )  # threads from before projects
         pool = inbound.LoudPool(max_workers=1)
     else:
         server = inbound.serve(platform, handle)

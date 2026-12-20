@@ -211,6 +211,10 @@ async function poll(){const ms=await api.since(cursor);if(!ms.length)return;curs
  for(const m of ms){if(m.thread!==thread)unread.add(m.thread);if(m.kind==='notice'&&newer(tagOf(m)))pendingUpdate=tagOf(m);
   if(!document.hasFocus()&&(wants(m)||m.kind==='notice'&&newer(tagOf(m))))api.notify('Kiln',m.text.replace(/^\[[^\]]+\]\s*/,'').slice(0,180))}
  await load();draw()}
+async function checkUpdate(){// GitHub, asked from here: a release shows within 30 minutes, and the person is told once per release
+ const r=await api.update_check();if(!r||!r.newer||!newer(r.latest))return;const first=pendingUpdate!==r.latest;pendingUpdate=r.latest;draw();
+ if(first&&localStorage.getItem('kiln-told')!==r.latest){localStorage.setItem('kiln-told',r.latest);
+  api.notify('Kiln '+r.latest+' is out','You have '+version+'. Press Update at the top right of the Kiln window.');toast('Kiln '+r.latest+' is out. Press Update at the top right.')}}
 async function update(b){b.disabled=true;const was=b.textContent;b.textContent='Updating';const r=await api.update();
  if(!r.ok){b.disabled=false;b.textContent=was;return toast(r.error)}if(r.closing)return;
  const t=setInterval(async()=>{const j=await api.update_job();if(!j||j.running)return;clearInterval(t);
@@ -232,5 +236,5 @@ window.addEventListener('pywebviewready',async()=>{api=window.pywebview.api;cons
  projects=(await api.projects())||[];$('attach').hidden=!(who.files&&window.__TAURI__);// attaching needs the app's file dialog
  draft=(projects[0]||{}).name||'';
  const all=await api.since(0);cursor=all.length?all[all.length-1].seq:0;for(const m of all)if(m.kind==='notice'&&newer(tagOf(m)))pendingUpdate=tagOf(m);
- const ts=await api.threads();await show(ts.length?ts[0].id:'');setInterval(poll,1000)});
+ const ts=await api.threads();await show(ts.length?ts[0].id:'');setInterval(poll,1000);checkUpdate();setInterval(checkUpdate,30*60e3)});
 </script></body></html>
