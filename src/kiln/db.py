@@ -28,7 +28,7 @@ SCHEMA = (
     "CREATE TABLE IF NOT EXISTS features (id TEXT PRIMARY KEY, body TEXT)",
     "CREATE TABLE IF NOT EXISTS messages (seq INTEGER PRIMARY KEY, feature TEXT, recipient TEXT, body TEXT, seen INTEGER)",
     "CREATE TABLE IF NOT EXISTS versions (feature TEXT, path TEXT, seq INTEGER, hash TEXT)",
-    "CREATE TABLE IF NOT EXISTS chat_threads (id TEXT PRIMARY KEY, title TEXT, created REAL, last REAL)",
+    "CREATE TABLE IF NOT EXISTS chat_threads (id TEXT PRIMARY KEY, title TEXT, created REAL, last REAL, project TEXT)",
     "CREATE TABLE IF NOT EXISTS chat_messages (seq INTEGER PRIMARY KEY, thread TEXT, author TEXT, kind TEXT, text TEXT, at REAL)",
 )
 
@@ -188,15 +188,19 @@ class SqlChat:
 
     def __init__(self, db: Db, clock):
         self.db, self.clock = db, clock
+        with db.tx() as c:  # chat.db files from 1.3-1.5 have no project column
+            cols = [r[1] for r in c.execute("PRAGMA table_info(chat_threads)").fetchall()] if not db.pg else ["project"]
+            if "project" not in cols:
+                c.execute("ALTER TABLE chat_threads ADD COLUMN project TEXT")
 
-    def post(self, thread: str, author: str, text: str, kind: str = "text") -> int:
+    def post(self, thread: str, author: str, text: str, kind: str = "text", project: str = "") -> int:
         now = self.clock()
         with self.db.tx() as c:
             seq = self.db.next(c, "chat")
             if c.execute("SELECT 1 FROM chat_threads WHERE id = ?", (thread,)).fetchone():
                 c.execute("UPDATE chat_threads SET last = ? WHERE id = ?", (now, thread))
             else:
-                c.execute("INSERT INTO chat_threads VALUES (?, ?, ?, ?)", (thread, text[:80], now, now))
+                c.execute("INSERT INTO chat_threads VALUES (?, ?, ?, ?, ?)", (thread, text[:80], now, now, project))
             c.execute("INSERT INTO chat_messages VALUES (?, ?, ?, ?, ?, ?)", (seq, thread, author, kind, text, now))
         return seq
 
@@ -214,8 +218,13 @@ class SqlChat:
 
     def threads(self, limit: int = 50) -> list[dict]:
         with self.db.tx() as c:
-            rows = c.execute("SELECT id, title, last FROM chat_threads ORDER BY last DESC LIMIT ?", (limit,)).fetchall()
-        return [{"id": i, "title": t, "last": last} for i, t, last in rows]
+            rows = c.execute("SELECT id, title, last, project FROM chat_threads ORDER BY last DESC LIMIT ?", (limit,)).fetchall()
+        return [{"id": i, "title": t, "last": last, "project": p or ""} for i, t, last, p in rows]
+
+    def project(self, thread: str) -> str:
+        with self.db.tx() as c:
+            row = c.execute("SELECT project FROM chat_threads WHERE id = ?", (thread,)).fetchone()
+        return (row[0] or "") if row else ""
 
     def cursor(self, name: str, value: int | None = None) -> int:
         """A reader's place in the chat, kept in the database (`kiln serve` resumes where it stopped)."""

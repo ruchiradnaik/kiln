@@ -326,7 +326,9 @@ class Service:
         named = route(text, self.cfg) if len(self.cfg.registry()) > 1 else None
         if named and convo.repo and named != convo.repo:
             fresh = True
-        convo.repo = named or convo.repo or route(text, self.cfg) or ""
+        project = getattr(self.adapter, "project", None)  # the Kiln app files each thread under a project (a repo)
+        filed = project(msg.thread) if project else ""
+        convo.repo = named or convo.repo or route(text, self.cfg) or (filed if filed in self.cfg.registry() else "")
         if not convo.repo:
             self._save(convo)
             return say(question(self.cfg))
@@ -371,9 +373,12 @@ class Service:
             pipe.ship(task, pr.removeprefix("OPEN_PR:").strip())
 
     def _steps(self, msg: Message) -> dict:
-        """Where Claude Code's steps go while it works: a chat that shows them live (the Kiln app) has `step`; others get only the answer."""
-        step = getattr(self.adapter, "step", None)
-        return {"on_step": lambda text: step(msg.channel, msg.thread, text)} if step else {}
+        """What a chat that has them adds to a Claude Code call: live steps (`step`, the Kiln app) and the thread's attached files
+        (`uploads`, mounted read-only at /uploads). Other chats get only the answer."""
+        step, uploads = getattr(self.adapter, "step", None), getattr(self.adapter, "uploads", None)
+        extra = {"on_step": lambda text: step(msg.channel, msg.thread, text)} if step else {}
+        folder = uploads(msg.thread) if uploads else None
+        return {**extra, **({"uploads": folder} if folder else {})}
 
     def _fresh(self, pipe, task, convo: Convo, msg: Message, text: str, say, alone: bool) -> tuple[str | None, str]:
         """A new session: the chat skill plus the conversation so far (just this message after `new:`)."""

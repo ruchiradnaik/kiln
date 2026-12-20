@@ -165,12 +165,18 @@ async fn pick_folder(app: AppHandle) -> Option<String> {
     app.dialog().file().blocking_pick_folder().map(|p| p.to_string())
 }
 
+// Files to attach to a chat message; the engine copies them into the thread's folder.
+#[tauri::command]
+async fn pick_files(app: AppHandle) -> Vec<String> {
+    app.dialog().file().blocking_pick_files().map(|v| v.into_iter().map(|p| p.to_string()).collect()).unwrap_or_default()
+}
+
 fn main() {
     let engine = Arc::new(Engine::default());
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(engine.clone())
-        .invoke_handler(tauri::generate_handler![bridge, pick_folder])
+        .invoke_handler(tauri::generate_handler![bridge, pick_folder, pick_files])
         .setup(move |app| {
             let menu = Menu::with_items(app, &[
                 &MenuItem::with_id(app, "chat", "Open chat", true, None::<&str>)?,

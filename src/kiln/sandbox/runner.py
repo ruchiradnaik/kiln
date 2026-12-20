@@ -180,6 +180,7 @@ def run_argv(
     image: str = IMAGE,
     codex_home: Path | None = None,
     sessions: Path | None = None,
+    uploads: Path | None = None,
 ) -> list[str]:
     """The `run` for the agent container: one mount of the workspace, read-write only for the roles that write code. A Codex login adds a
     second: a throw-away COPY of its auth file, never the real one."""
@@ -196,6 +197,7 @@ def run_argv(
                 *([f"{SKILLS_DIR / s}:{HOME_IN_SANDBOX}/.claude/skills/{s}:ro" for s in CHAT_SKILLS] if role == "chat" else []),
                 # one conversation's Claude Code sessions, so the next message resumes instead of re-reading the repo
                 *([f"{sessions}:{HOME_IN_SANDBOX}/.claude/projects:rw"] if sessions else []),
+                *([f"{uploads}:/uploads:ro"] if uploads else []),  # files the person attached in the Kiln app, read-only
             ),
             env={
                 **sandbox_env(f"http://{proxy_host}:{PROXY_PORT}"),
@@ -337,7 +339,17 @@ class SandboxRunner:
             raise SandboxError(str(exc)) from None
 
     def run(
-        self, prompt, *, allowed_tools, timeout_s, max_cost_usd, cwd, sessions: Path | None = None, resume: str = "", on_step=None
+        self,
+        prompt,
+        *,
+        allowed_tools,
+        timeout_s,
+        max_cost_usd,
+        cwd,
+        sessions: Path | None = None,
+        resume: str = "",
+        on_step=None,
+        uploads: Path | None = None,
     ):
         """`sessions`: a folder kept between runs (chat only) and `resume`: the session id to continue there. The id of the session
         that ran is left in `self.session_id`. `on_step`: called with one line per tool call while Claude Code works (Claude only)."""
@@ -380,7 +392,18 @@ class SandboxRunner:
             if sessions:
                 Path(sessions).mkdir(parents=True, exist_ok=True)
             argv = run_argv(
-                eng, box, net, self.role, workspace, self._proxy_ip(proxy, net), cred, cmd, self.image, auth_copy, sessions
+                eng,
+                box,
+                net,
+                self.role,
+                workspace,
+                self._proxy_ip(proxy, net),
+                cred,
+                cmd,
+                self.image,
+                auth_copy,
+                sessions,
+                Path(uploads) if uploads else None,
             )
             try:
                 proc = (

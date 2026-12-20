@@ -13,7 +13,8 @@ SHIM = """<script>
   const T = window.__TAURI__;
   if (!T || window.pywebview) return;
   const win = T.webviewWindow.getCurrentWebviewWindow().label;
-  const call = (method, args) => (method === "pick_folder" ? T.core.invoke("pick_folder") : T.core.invoke("bridge", { window: win, method, args }));
+  const own = ["pick_folder", "pick_files"]; // the system's file dialogs belong to the shell
+  const call = (method, args) => (own.includes(method) ? T.core.invoke(method) : T.core.invoke("bridge", { window: win, method, args }));
   window.pywebview = { api: new Proxy({}, { get: (_, method) => (...args) => call(method, args) }) };
   addEventListener("DOMContentLoaded", () => dispatchEvent(new Event("pywebviewready")));
 })();

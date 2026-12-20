@@ -528,7 +528,8 @@ class Bridge:
             return
         if webview is None:
             import webview
-        self._chat = webview.create_window("Kiln", html=page("chat.html"), js_api=chatwin.ChatBridge(self, *here), width=1080, height=780,
+        projects = [{"name": n, "description": r.description} for n, r in config.load(self._api.cfg_path).registry().items()]
+        self._chat = webview.create_window("Kiln", html=page("chat.html"), js_api=chatwin.ChatBridge(self, *here, projects=projects), width=1080, height=780,
                                            min_size=(560, 420), background_color="#0B191B", text_select=True)  # fmt: skip
         self._chat.events.closed += self._chat_closed
 
