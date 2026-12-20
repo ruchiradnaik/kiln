@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from kiln import config, desktop, signin, wizard
+from kiln import config, desktop, hub, signin, wizard
 
 
 class FakeJob:
@@ -111,7 +111,7 @@ def test_setup_has_no_web_server_and_loads_nothing_from_the_network():
 
 def test_the_bridge_saves_and_never_hands_a_secret_back(tmp_path):
     b = desktop.Bridge(api(tmp_path))
-    assert set(b.platforms()) == {"local", "gchat", "slack", "teams"}
+    assert set(b.platforms()) == {"local", "kiln", "gchat", "slack", "teams"}
     assert [f["key"] for f in b.platforms()["gchat"]["fields"] if f["secret"]] == ["service_account", "webhook", "tunnel"]
     key = json.dumps(
         {"client_email": "f@p.iam", "private_key": "-----BEGIN PRIVATE KEY-----\nhunter2\n-----END PRIVATE KEY-----\n"}, indent=1
@@ -317,3 +317,22 @@ def test_a_line_printed_just_before_exit_is_kept():
         while job.running:
             time.sleep(0.01)
         assert job.lines == ["sk-ant-oat01-last"]
+
+
+def test_setup_hosts_the_team_hub_and_makes_invite_codes(tmp_path):
+    class Gh:
+        returncode, stdout = 0, "ruchir\n"
+
+    a = desktop.Api(tmp_path / "kiln.toml", which=lambda n: f"/bin/{n}", execute=lambda *x, **k: Gh(), spawn=FakeJob,
+                    env={"CODEX_HOME": str(tmp_path / "nocodex")})  # fmt: skip
+    (tmp_path / "repo" / ".git").mkdir(parents=True)
+    assert a.team_invite({"email": "f@x.io"}) == {"ok": False, "error": "Save with Team hub first, then make invite codes."}
+    r = a.save({"answers": ANS(tmp_path, platform="kiln", chat={"port": "8090", "public_url": "https://hub.x", "user": ""})})
+    assert r["ok"], r
+    cfg = config.load(tmp_path / "kiln.toml")
+    assert cfg.chat_platform == "kiln" and cfg.chat["user"] == "ruchir" and cfg.chat["port"] == 8090  # the login read from gh
+    got = a.team_invite({"email": "friend@x.io", "trigger": True})
+    assert got["ok"] and got["url"] == "https://hub.x" and len(got["code"]) > 10
+    assert hub.team(cfg).join(got["code"], "Friend")[0]  # the code works once at the hub
+    assert not a.team_invite({"email": "not-an-email"})["ok"]
+    assert "kiln" in desktop.PLATFORMS and desktop.Bridge(a).platforms()["kiln"]["fields"][1]["key"] == "user"

@@ -116,8 +116,9 @@ On macOS use a launchd agent with the same command. `kiln doctor` checks the rep
 - **Team:** list every person who may start work in `triggerers`. Each developer decides for themselves whether to have a twin
   (`@kiln twin on` / `off`; never on by default). Add a `CODEOWNERS` file so twins know who owns what. Several repos go in
   `[repos.<name>]`: a request names one, or Kiln asks.
-- **A team with no chat app: the Kiln hub.** One machine runs the hub, and everyone chats in their own Kiln app. On the hub, in
-  `kiln.toml`:
+- **A team with no chat app: the Kiln hub.** One machine runs the hub, and everyone chats in their own Kiln app. On the hub, pick
+  *Team hub* in the setup window's *Chat platform* step (the hub's https address, your GitHub login, an optional tunnel token), save,
+  and make each person's code under *Invite someone*. Or by hand, in `kiln.toml`:
 
   ```toml
   chat_platform = "kiln"

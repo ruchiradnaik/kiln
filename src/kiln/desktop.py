@@ -241,6 +241,13 @@ class Api:
         secs = {k: str(v).strip() for k, v in (body.get("secrets") or {}).items() if str(v).strip()}
         if plat in PLATFORMS and plat != "local" and not str(chat.get("public_url", "")).strip().startswith("https://"):
             return no("Add the hub's public URL (https://...): the chat platform sends messages there.", 3, "public_url")
+        if (
+            plat == "kiln" and not str(chat.get("user", "")).strip()
+        ):  # the operator's own name in the team chat, from their gh sign-in
+            p = self.execute(["gh", "api", "user", "--jq", ".login"], capture_output=True, text=True, check=False, timeout=30)
+            if p.returncode != 0 or not (p.stdout or "").strip():
+                return no("Sign GitHub in first (gh auth login), or type your GitHub login.", 3, "user")
+            chat = {**chat, "user": p.stdout.strip()}
         if plat == "gchat":
             space, hook = str(chat.get("space", "")).strip(), secs.pop("webhook", "")
             if hook and not space:
@@ -371,6 +378,20 @@ class Api:
             pass
         return None
 
+    def team_invite(self, b: dict) -> dict:
+        """On the hub (Team hub saved): a one-time code for one person, valid a day, as `kiln team invite` prints it."""
+        try:
+            cfg = config.load(self.cfg_path)
+        except config.ConfigError:
+            cfg = None
+        if cfg is None or cfg.chat_platform != "kiln":
+            return {"ok": False, "error": "Save with Team hub first, then make invite codes."}
+        try:
+            code = hub.team(cfg).invite(str(b.get("email", "")), bool(b.get("trigger")))
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
+        return {"ok": True, "code": code, "url": str(cfg.chat.get("public_url", ""))}
+
     def join_team(self, b: dict) -> dict:
         """Join a team (PLAN_TEAM_CHAT.md C1): spend the operator's invite code at the hub for this person's token, saved in the secrets
         file (0600). Who they are on GitHub is read from their own `gh` sign-in, never typed, so a repo invitation cannot go astray."""
@@ -436,6 +457,11 @@ PLATFORMS = {
         "After setup, press Start Kiln: the chat opens in a window of its own. Opening the Kiln app later starts Kiln and the chat.",
         "Only this computer can reach the page. Switch to Slack, Teams or Google Chat when your team wants in.",
     ], []),
+    "kiln": ("Team hub", [
+        "This machine hosts the team chat: each teammate's Kiln app connects here, and Kiln works here.",
+        "Give it an https address your team can reach: a Cloudflare tunnel to http://localhost:<port> (paste its token below) or an https proxy.",
+        "Save and start, then make an invite code below for each person. They pick Join a team in their own setup window.",
+    ], [PUBLIC_FIELD, ("user", "Your GitHub login (empty: read from gh)", False, None), TUNNEL_FIELD]),
     "gchat": ("Google Chat", [s.replace("<public_url>", "YOUR-HUB") for s in onboard.GCHAT_STEPS],
         [PUBLIC_FIELD, ("audience", "Google Cloud project number", False, None),
          ("service_account", "Service account key (the JSON file's contents), or leave empty and use a space webhook", True, "FACTORY_GCHAT_SERVICE_ACCOUNT"),
@@ -538,6 +564,9 @@ class Bridge:
         body = collect(b.get("people", ""), b.get("repos", []), b.get("platform", "gchat"), b.get("fields", {}), b.get("port", "8080"),
                        bool(b.get("codex")), bool(b.get("retro")), str(b.get("twin", "")), dict(b.get("models") or {}))  # fmt: skip
         return self._api.save(body)
+
+    def team_invite(self, email: str, trigger: bool) -> dict:
+        return self._api.team_invite({"email": email, "trigger": trigger})
 
     def join_team(self, url: str, code: str) -> dict:
         r = self._api.join_team({"url": url, "code": code})

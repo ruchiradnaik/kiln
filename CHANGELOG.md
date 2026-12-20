@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.1 (2026-12-21)
+
+- **Host the team hub from setup**: *Chat platform* has *Team hub*: the hub's https address, your GitHub login (read from `gh` when
+  left empty) and an optional Cloudflare tunnel token; Save writes `chat_platform = "kiln"` and `[kiln]` for you. Under it, *Invite
+  someone* makes a one-time code (with *May start work* for `--trigger`) and says what your friend enters in *Join a team*.
+
 ## 1.6.0 (2026-12-20)
 
 - **A shared team chat in the Kiln app** (PLAN_TEAM_CHAT.md C1, `chat_platform = "kiln"`): the hub's `kiln serve` keeps the team's

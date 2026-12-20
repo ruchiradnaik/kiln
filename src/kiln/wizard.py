@@ -39,6 +39,7 @@ MANAGED_CHAT = {
     "slack": {"port", "public_url", "ops_channel"},
     "teams": {"port", "public_url", "app_id", "tenant_id", "ops_conversation"},
     "local": {"port"},
+    "kiln": {"port", "public_url", "user"},
 }
 BARE = re.compile(r"^[A-Za-z0-9_-]+$")
 
@@ -126,6 +127,8 @@ def render(a: dict, keep: dict | None = None) -> str:
     elif plat == "slack":
         if c.get("channel"):
             out.append(f"ops_channel = {_q(c['channel'])}")
+    elif plat == "kiln":
+        out.append(f"user = {_q(str(c.get('user', '')).strip())}  # the hub's operator: their GitHub login")
     elif plat == "teams":
         out += [f"app_id = {_q(c.get('app_id', ''))}", f"tenant_id = {_q(c.get('tenant_id', ''))}"]
         if c.get("conversation"):
@@ -189,7 +192,7 @@ def current(keep: dict) -> dict:
     first_log = {}
     for x in keep.get("logs", []):
         first_log.setdefault(x.get("repo", ""), x.get("path", ""))
-    fields = {k: str(c[k]) for k in ("public_url", "audience", "app_id", "tenant_id") if c.get(k)}
+    fields = {k: str(c[k]) for k in ("public_url", "audience", "app_id", "tenant_id", "user") if c.get(k)}
     for key, cfg_key in (("space", "ops_space"), ("channel", "ops_channel"), ("conversation", "ops_conversation")):
         if c.get(cfg_key):
             fields[key] = str(c[cfg_key])
