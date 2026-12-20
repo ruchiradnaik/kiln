@@ -354,7 +354,7 @@ class Api:
         if why := updates.why_not(tag, uv_path):
             return {"ok": False, "error": why}
         argv = updates.install_argv(tag, uv_path)
-        if os.name == "nt":
+        if updates.WINDOWS:
             self.stop()
             updates.after_exit(argv, [str(Path(sys.argv[0]).with_name("kiln-app.exe"))])
             return {"ok": True, "closing": True}

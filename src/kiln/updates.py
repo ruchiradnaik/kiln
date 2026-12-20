@@ -24,6 +24,7 @@ from . import __version__, net
 REPO = "ruchiradnaik/kiln"
 LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
 DAY = 86_400
+WINDOWS = os.name == "nt"  # a constant, so tests can take the other path without faking os.name (pathlib reads it)
 
 
 def _fetch(url: str) -> dict:
@@ -101,7 +102,7 @@ def run(out=print, fetch=_fetch, which=shutil.which, call=subprocess.call, spawn
         out(msg)
         return 0 if tag and not newer(tag) else 1
     out(f"Updating Kiln {__version__} to {tag} ({notes_url(tag)})")
-    if os.name == "nt":
+    if WINDOWS:
         after_exit(install_argv(tag, uv_path), spawn=spawn)
         out("The update installs in a moment, once this command exits. Then reopen Kiln.")
         return 0

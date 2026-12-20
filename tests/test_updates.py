@@ -37,7 +37,7 @@ def test_kiln_update_runs_the_installers_command(monkeypatch, tmp_path):
     uv = tmp_path / "uv"
     uv.write_text("")
     monkeypatch.setattr(updates, "from_installer", lambda prefix: True)
-    monkeypatch.setattr(updates.os, "name", "posix")
+    monkeypatch.setattr(updates, "WINDOWS", False)
     calls, out = [], []
     rc = updates.run(out.append, release(), lambda n: str(uv), lambda argv: calls.append(argv) or 0)
     assert rc == 0 and calls == [
@@ -77,7 +77,7 @@ def test_the_setup_window_offers_the_update_and_runs_it_as_a_job(monkeypatch, tm
     a = api(tmp_path)
     monkeypatch.setattr(updates, "latest", lambda fetch=None: NEXT)
     monkeypatch.setattr(updates, "uv", lambda which=None: "/bin/uv")
-    monkeypatch.setattr(updates.os, "name", "posix")
+    monkeypatch.setattr(updates, "WINDOWS", False)
     assert a.update_check() == {"current": __version__, "latest": NEXT, "newer": True, "notes": updates.notes_url(NEXT)}
     monkeypatch.setattr(updates, "from_installer", lambda prefix=None: False)
     assert "source checkout" in a.update()["error"]
