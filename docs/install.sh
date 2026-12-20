@@ -1,7 +1,7 @@
 #!/bin/sh
 # Kiln installer.
 #
-#   curl -fsSL https://ruchiradnaik.github.io/kiln/install.sh | sh
+#   curl -fsSL https://kiln.ruchiradnaik.dev/install.sh | sh
 #
 # Installs the `kiln` command with uv (an isolated Python 3.13 install of one tagged release, from GitHub), adds a Kiln app
 # (macOS: ~/Applications/Kiln.app; Linux: a desktop entry), then opens the setup wizard. Running it again upgrades in place.
@@ -16,7 +16,7 @@ set -eu
 
 KILN_REF="${KILN_REF:-v1.0.1}"
 KILN_SOURCE="${KILN_SOURCE:-git+https://github.com/ruchiradnaik/kiln@${KILN_REF}}"
-SITE="https://ruchiradnaik.github.io/kiln"
+SITE="https://kiln.ruchiradnaik.dev"
 
 say() { printf '\033[32m==>\033[0m %s\n' "$*"; }
 note() { printf '    %s\n' "$*"; }
@@ -28,7 +28,7 @@ die() {
 os=$(uname -s)
 case "$os" in
 Darwin | Linux) ;;
-*) die "this installer is for macOS and Linux. On Windows, run in PowerShell: irm https://ruchiradnaik.github.io/kiln/install.ps1 | iex" ;;
+*) die "this installer is for macOS and Linux. On Windows, run in PowerShell: irm https://kiln.ruchiradnaik.dev/install.ps1 | iex" ;;
 esac
 
 command -v git >/dev/null 2>&1 || die "git is missing. macOS: run 'xcode-select --install'. Linux: install git with your package manager."

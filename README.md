@@ -4,11 +4,11 @@
 the change in a sandbox on your own machine; **a person merging the pull request is the only way code reaches `main`.** Kiln also reads
 your services' logs and turns a failure that keeps happening into a tested fix in a draft PR.
 
-Site: **https://ruchiradnaik.github.io/kiln/**
+Site: **https://kiln.ruchiradnaik.dev/**
 
 ```bash
-curl -fsSL https://ruchiradnaik.github.io/kiln/install.sh | sh                                   # macOS, Linux
-powershell -ExecutionPolicy ByPass -c "irm https://ruchiradnaik.github.io/kiln/install.ps1 | iex"  # Windows
+curl -fsSL https://kiln.ruchiradnaik.dev/install.sh | sh                                   # macOS, Linux
+powershell -ExecutionPolicy ByPass -c "irm https://kiln.ruchiradnaik.dev/install.ps1 | iex"  # Windows
 ```
 
 The installer puts the `kiln` command on your machine (an isolated install of this release, with [uv](https://docs.astral.sh/uv/)), adds
