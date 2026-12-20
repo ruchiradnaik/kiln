@@ -1,6 +1,7 @@
 """The shared hub (PLAN_TEAM_CHAT.md C1): who may read and post what, invites, groups and people, and what goes to GitHub and when."""
 
 import json
+import os
 import threading
 import time
 import urllib.error
@@ -262,7 +263,7 @@ def test_join_a_team_reads_the_github_login_and_saves_the_token(tmp_path, monkey
     assert api.join_team({"url": "http://127.0.0.1:9", "code": "C0DE"}) == {"ok": True, "login": "ana"}
     assert ran == [["gh", "api", "user", "--jq", ".login"]]
     assert set(signin.saved(api.state_dir)) == {hub.TOKEN_ENV, hub.URL_ENV, hub.LOGIN_ENV}
-    assert oct((api.state_dir / signin.FILE).stat().st_mode & 0o777) == "0o600"
+    assert os.name == "nt" or oct((api.state_dir / signin.FILE).stat().st_mode & 0o777) == "0o600"  # Windows has no POSIX modes
     chat, who = api.local_chat()
     assert isinstance(chat, hub.HubClient) and who == "ana"
     with pytest.raises(ValueError, match="https"):
