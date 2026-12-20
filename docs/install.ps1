@@ -6,13 +6,13 @@
 # then opens the setup wizard. Running it again upgrades in place. Nothing here needs administrator rights. Read it before you run it.
 #
 # Settings (environment variables):
-#   KILN_REF=v1.5.1        the release to install (a tag, a branch or a commit)
+#   KILN_REF=v1.5.3        the release to install (a tag, a branch or a commit)
 #   KILN_SOURCE=...        a full uv source instead, e.g. git+file:///C:/src/kiln@branch (for testing)
 #   KILN_NO_APP=1          skip the Start menu entry
 #   KILN_NO_SETUP=1        do not open the setup wizard at the end
 
 $ErrorActionPreference = 'Stop'
-$KilnRef = if ($env:KILN_REF) { $env:KILN_REF } else { 'v1.5.1' }
+$KilnRef = if ($env:KILN_REF) { $env:KILN_REF } else { 'v1.5.3' }
 $Source = if ($env:KILN_SOURCE) { $env:KILN_SOURCE } else { "git+https://github.com/ruchiradnaik/kiln@$KilnRef" }
 $Site = 'https://kiln.ruchiradnaik.dev'
 

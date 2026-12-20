@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.5.3 (2026-12-20)
+
+1.5.2 was a version bump only; 1.5.3 carries everything below.
 
 - **Your own Claude Code and Codex** (`agent_runtime = "host"`, the default): agents run from your install, in the task's worktree,
   with your login, settings, plugins and MCP servers. No Docker or OrbStack needed; `agent_runtime = "sandbox"` keeps the container.
@@ -20,6 +22,9 @@
   150k tokens of context is compacted before its next stage, keeping requirements, decisions and open issues.
 - **Worktree retention**: a merged or closed task's worktree is removed after `worktree_retention_days` (7), and only when nothing in it is
   uncommitted or exists on no remote; no more forced removal on merge.
+- **Updates show within 30 minutes**: the Kiln window asks GitHub when it opens and every 30 minutes, shows *Update* at the top
+  right and raises one desktop notification per release; `kiln serve` checks hourly instead of daily.
+- **Old threads find their project**: a thread from before projects is filed under the repo its conversation works in.
 - **Fixed**: a run on this machine read Kiln's own stdin (the desktop app's bridge pipe); PR review comments said "Codex review" when
   Claude reviewed.
 
