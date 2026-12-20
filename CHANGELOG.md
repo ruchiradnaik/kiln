@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.0 (2026-12-20)
 
 - **The Kiln desktop app (Tauri), first part** (PLAN_DESKTOP_APP.md D1): `desktop/` holds a Tauri shell, a real Kiln app with Kiln's
   name and logo in the Dock and the menu bar, a tray icon (Open chat, Settings, Quit), and closing the chat keeps Kiln working. Its
