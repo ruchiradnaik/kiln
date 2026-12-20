@@ -4,7 +4,7 @@ repo, scripted agents, a fake chat adapter."""
 import json
 
 import pytest
-from test_pipeline import IMPL, agents
+from test_pipeline import IMPL, agents, writes
 
 from kiln import config, pipeline
 from kiln.agents import FakeAgent
@@ -196,7 +196,7 @@ def test_an_unclear_repo_is_asked_never_guessed_and_the_answer_continues_the_req
 
 def test_questions_before_building_are_answered_in_the_thread_and_the_task_resumes(rig, deps):
     r = rig()
-    pipe(deps, triage=FakeAgent(feature(), feature()), clarify=FakeAgent("1. 404 (A, recommended) or 410 (B)?", "none"))
+    pipe(deps, implement=FakeAgent("1. 404 (A, recommended) or 410 (B)?\nSTATUS: NEEDS_CONTEXT", IMPL()))
     r.say("@kiln build handle deleted users")
     assert r.tasks()[0].state is State.ESCALATED and r.tasks()[0].awaiting == "answer"
     r.say("@kiln A")
@@ -204,11 +204,12 @@ def test_questions_before_building_are_answered_in_the_thread_and_the_task_resum
     assert (
         second.pr_url and "404 (A" in second.request and "Answer from ruchir:\nA" in second.request
     )  # the Q and the A travel with the request
+    assert second.feature == first.id and second.id != first.id  # the same feature, a new execution with its own session
 
 
 def test_hard_stops_are_never_resumable_by_chat(rig, deps):
     r = rig()
-    pipe(deps, triage=FakeAgent(feature("billing/refunds.py")))
+    pipe(deps, implement=FakeAgent(writes("KIND: feature\nSTATUS: DONE", **{"billing__refunds.py": "x = 1\n"})))
     r.say("@kiln build round refunds down")
     (t,) = r.tasks()
     assert t.state is State.ESCALATED and t.awaiting == ""
@@ -217,53 +218,45 @@ def test_hard_stops_are_never_resumable_by_chat(rig, deps):
     assert r.tasks()[0].state is State.ESCALATED and not any(t.pr_url for t in r.tasks())
 
 
-def test_a_spec_is_approved_in_chat_and_a_big_feature_splits_into_independent_tasks(rig, deps):
+SPLIT = json.dumps({"tasks": [
+    {"title": "a", "request": "build the a part", "paths": ["app/a.py", "tests/test_a.py"]},
+    {"title": "b", "request": "build the b part", "paths": ["app/b.py", "tests/test_b.py"]},
+]})  # fmt: skip
+
+
+def part(n):
+    return writes(**{f"app__{n}.py": "x = 1\n", f"tests__test_{n}.py": "def test_x():\n    assert True\n"})
+
+
+def test_rule11_a_spec_is_approved_in_chat_and_a_big_feature_splits_into_tasks_with_their_own_sessions(rig, deps):
     r = rig()
-    big = feature("app/a.py", "app/b.py", "tests/test_a.py", "tests/test_b.py")
-    split = json.dumps({"tasks": [
-        {"title": "a", "request": "build the a part", "paths": ["app/a.py", "tests/test_a.py"]},
-        {"title": "b", "request": "build the b part", "paths": ["app/b.py", "tests/test_b.py"]},
-    ]})  # fmt: skip
-    child = lambda p: feature(p, "tests/test_" + p.split("/")[-1])  # noqa: E731
+    approve = json.dumps({"verdict": "approve", "findings": []})
     pipe(
         deps,
-        triage=FakeAgent(big, big, child("app/a.py"), child("app/b.py")),
-        clarify=FakeAgent("none", "none", "none", "none"),
-        spec=FakeAgent("Design: two parts. Reply go."),
-        decompose=FakeAgent(split),
-        implement=FakeAgent(IMPL(1), IMPL(2)),
-        review=FakeAgent(json.dumps({"verdict": "approve", "findings": []}), json.dumps({"verdict": "approve", "findings": []})),
+        implement=FakeAgent(
+            "SPEC:\nDesign: two parts. Reply go.\nSTATUS: NEEDS_CONTEXT", SPLIT + "\nSTATUS: SPLIT", part("a"), part("b")
+        ),
+        review=FakeAgent(approve, approve),
     )
     r.say("@kiln build the whole project")
-    assert r.tasks()[0].escalation[0] == "spec for approval" and r.tasks()[0].awaiting
+    assert r.tasks()[0].escalation[:2] == ["spec for approval", "Design: two parts. Reply go."] and r.tasks()[0].awaiting
     r.say("@kiln go")
     parent, resumed, a, b = r.tasks()
-    assert resumed.state is State.CLOSED and "Split into 2" in r.adapter.posts[-3] + "".join(r.adapter.posts)
-    assert (
-        a.pr_url
-        and b.pr_url
-        and a.trigger["key"].endswith("#1")
-        and b.trigger["key"].endswith("#2")
-        and a.request.startswith("SUBTASK:")
-    )
+    assert resumed.state is State.CLOSED and "Split into 2" in "".join(r.adapter.posts)
+    assert a.pr_url and b.pr_url and a.trigger["key"].endswith("#1") and b.trigger["key"].endswith("#2")
+    assert a.request.startswith("SUBTASK:") and a.feature == b.feature == resumed.feature == parent.id
+    assert len({a.worktree, b.worktree, resumed.worktree}) == 3  # parallel parts never share a worktree
 
 
-def test_a_split_with_overlapping_paths_is_refused_and_built_as_one_task(rig, deps):
+def test_a_split_with_overlapping_paths_goes_to_a_person(rig, deps):
     r = rig()
-    big = feature("app/a.py", "app/b.py", "tests/test_a.py", "tests/test_b.py")
     overlap = json.dumps(
         {"tasks": [{"title": "a", "request": "a", "paths": ["app/a.py"]}, {"title": "b", "request": "b", "paths": ["app/a.py"]}]}
     )
-    pipe(
-        deps,
-        triage=FakeAgent(big, big),
-        clarify=FakeAgent("none", "none"),
-        spec=FakeAgent("Design."),
-        decompose=FakeAgent(overlap),
-    )
+    pipe(deps, implement=FakeAgent("SPEC:\nDesign.\nSTATUS: NEEDS_CONTEXT", overlap + "\nSTATUS: SPLIT"))
     r.say("@kiln build the whole project")
     r.say("@kiln go")
-    assert len(r.tasks()) == 2 and r.tasks()[-1].pr_url  # one task, not two colliding ones
+    assert len(r.tasks()) == 2 and r.tasks()[-1].state is State.ESCALATED and "split overlaps" in r.tasks()[-1].escalation[0]
 
 
 def test_a_quiet_day_starts_a_fresh_session_and_new_starts_a_fresh_worktree(rig, deps):

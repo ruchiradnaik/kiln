@@ -404,4 +404,5 @@ class Service:
         else:
             text = f"{task.request}\n\nKiln asked:\n{detail}\n\nAnswer from {msg.user}:\n{answer}"
         self.audit.append("task.resumed", task.id, from_login(msg.user), key=key)
-        self.pipeline_for(task.repo).start(Trigger("chat", key, text, from_login(msg.user), task.trigger["thread"], task.repo))
+        trig = Trigger("chat", key, text, from_login(msg.user), task.trigger["thread"], task.repo)
+        self.pipeline_for(task.repo).start(trig, task.feature)  # a new execution of the same feature: a fresh session (rule 11)

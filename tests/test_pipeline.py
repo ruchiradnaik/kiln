@@ -1,5 +1,5 @@
-"""The whole loop on a real temporary git repo with scripted agents: triage, gate, plan, claim, worktree, implement, checks, blind
-review, rework, draft PR, human merge. No model, no network."""
+"""The whole loop on a real temporary git repo with scripted agents: worktree, one work session (triage to a verified change, by the
+kiln skills), claim, gate on the real diff, checks, blind review, rework, draft PR, human merge. No model, no network."""
 
 import json
 
@@ -26,7 +26,7 @@ def changes(*sev):
     )
 
 
-def writes(**files):
+def writes(say="done", **files):
     def do(cwd):
         from pathlib import Path
 
@@ -34,17 +34,18 @@ def writes(**files):
             p = Path(cwd) / name.replace("__", "/")
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(text)
-        return "done"
+        return say
 
     return do
 
 
-def IMPL(n=1):
+def IMPL(n=1, say="done"):
     return writes(
+        say,
         **{
             "app__users.py": "def get(i):\n    return {'id': i} if i else None\n",
             f"tests__test_users_{n}.py": "def test_new():\n    assert True\n",
-        }
+        },
     )
 
 
@@ -60,8 +61,6 @@ def run(deps, agents, trigger=None):
 
 def agents(**kw):
     base = {
-        "triage": FakeAgent(TRIAGE_OK),
-        "plan": FakeAgent("1. fix get\n2. add test"),
         "implement": FakeAgent(IMPL()),
         "review": FakeAgent(APPROVE),
         "rework": FakeAgent(),
@@ -84,14 +83,16 @@ def test_a_task_goes_from_chat_to_a_draft_pr_and_only_a_human_merges_it(deps):
         with pytest.raises(HumanOnly):
             pipe.record_merge(t.id, bad)
     assert pipe.record_merge(t.id, human("ruchir")).state is State.MERGED
-    assert deps.claims.held() == {} and not deps.worktrees.path(t.id).exists()
+    assert deps.claims.held() == {} and deps.worktrees.path(t.id).exists()  # kept until the retention policy says it may go
     assert deps.audit.verify()[0]
 
 
 def test_every_agent_call_is_a_fresh_audited_session(deps):
-    run(deps, agents())
+    a = agents()
+    run(deps, a)
     starts = [r for r in deps.audit.read() if r["event"] == "agent.start"]
-    assert [r["data"]["role"] for r in starts] == ["triage", "plan", "implement", "review"]
+    assert [r["data"]["role"] for r in starts] == ["implement", "review"]  # one work session, then the blind review
+    assert "kiln:work" in a["implement"].calls[0]["prompt"] or "name: work" in a["implement"].calls[0]["prompt"]
     assert len({r["data"]["session"] for r in starts}) == len(starts)  # never the same session twice
     assert all(r["actor"]["id"] == "factory" for r in starts)
 
@@ -107,28 +108,22 @@ def test_the_same_request_twice_is_one_task(deps):
     assert a.id == b.id and "Already on it" in deps.notify.posts[-1]
 
 
-@pytest.mark.parametrize(
-    "verdict",
-    [
-        {"kind": "bug", "fixable": True, "confidence": 0.9, "reasoning": "r", "injection_suspected": True},
-        {"kind": "bug", "fixable": True, "confidence": 0.9, "reasoning": "r", "out_of_scope": True},
-        {"kind": "bug", "fixable": False, "confidence": 0.9, "reasoning": "r"},
-        {"kind": "bug", "fixable": True, "confidence": 0.2, "reasoning": "r"},
-        {"kind": "infra", "fixable": True, "confidence": 0.99, "reasoning": "r"},
-        {"kind": "bug", "fixable": True, "confidence": 0.99, "reasoning": "r", "affected_paths": ["app/payments/charge.py"]},
-    ],
-)
-def test_triage_and_the_gate_send_the_task_to_a_person_before_anything_is_built(deps, verdict):
-    t = run(deps, agents(triage=FakeAgent(json.dumps({"affected_paths": [], **verdict}))))
-    assert t.state is State.ESCALATED and t.escalation and not deps.worktrees.path(t.id).exists()
-    assert "Needs a person" in deps.notify.posts[-1]
+@pytest.mark.parametrize("status", ["ESCALATE", "BLOCKED", "NEEDS_CONTEXT"])
+def test_a_session_that_stops_sends_the_task_to_a_person_before_anything_ships(deps, status):
+    t = run(deps, agents(implement=FakeAgent(f"payments are not mine to change\nKIND: feature\nSTATUS: {status}")))
+    assert t.state is State.ESCALATED and t.escalation and not deps.publisher.opened
+    assert "Needs a person" in deps.notify.posts[-1] and (t.awaiting == "answer") == (status == "NEEDS_CONTEXT")
 
 
-def test_a_verdict_that_cannot_be_read_fails_closed(deps):
-    for bad in ("not json", "{}", json.dumps({"kind": "bug"}), RuntimeError("model down")):
-        deps.store.root.joinpath("x").mkdir(exist_ok=True)
-        t = run(deps, agents(triage=FakeAgent(bad)), chat_trigger(key=f"k{bad!s}"[:20]))
-        assert t.state is State.ESCALATED and "triage failed" in t.escalation[0]
+def test_a_session_that_crashes_fails_closed(deps):
+    t = run(deps, agents(implement=FakeAgent(RuntimeError("model down"))))
+    assert t.state is State.ESCALATED and "the implement session failed" in t.escalation[0]
+
+
+def test_rule11_the_session_summary_is_kept_on_the_task(deps):
+    say = "SUMMARY:\n- Requirements: 404 for a missing user\n- Open: nothing\nKIND: bug\nSTATUS: DONE"
+    t = run(deps, agents(implement=FakeAgent(IMPL(say=say))))
+    assert t.summary.startswith("- Requirements: 404") and "STATUS" not in t.summary and t.kind == "bug" and t.feature == t.id
 
 
 def test_the_real_diff_is_gated_again_whatever_triage_said(deps):
@@ -200,21 +195,17 @@ def test_the_reviewer_is_blind_to_the_implementer(deps):
 def test_a_second_task_cannot_take_files_another_task_holds(deps):
     deps.claims.claim("other-task", ["app/users.py"])
     t = run(deps, agents())
-    assert t.state is State.PLANNED and "Waiting" in deps.notify.posts[-1] and not deps.worktrees.path(t.id).exists()
-    pl = Pipeline(deps)
-    n = len(deps.notify.posts)
-    assert pl.resume_parked(t).state is State.PLANNED and len(deps.notify.posts) == n  # still held: no new chat post
-    deps.claims.release("other-task")
-    t = pl.resume_parked(deps.store.get(t.id))
-    assert t.state is not State.PLANNED and not t.parked and deps.worktrees.path(t.id).exists()  # built from the saved plan
+    assert (
+        t.state is State.ESCALATED and "another task is changing the same files" in t.escalation[0] and not deps.publisher.opened
+    )
+    assert deps.claims.held() == {"other-task": ["app/users.py"]}
 
 
 def test_red_to_green_is_enforced_for_bug_fixes_when_a_test_command_is_set(deps):
     object.__setattr__(deps.cfg, "test_command", ("pytest",))
     deps.run = lambda argv, cwd: (0, "")  # the new test passes on the base too: it tests nothing
-    t = run(
-        deps, agents(review=FakeAgent(APPROVE), rework=FakeAgent(*[lambda cwd, n=n: (IMPL(n)(cwd), FIXED)[1] for n in (2, 3)]))
-    )
+    t = run(deps, agents(implement=FakeAgent(IMPL(say="KIND: bug\nSTATUS: DONE")), review=FakeAgent(APPROVE),
+                         rework=FakeAgent(*[lambda cwd, n=n: (IMPL(n)(cwd), FIXED)[1] for n in (2, 3)])))  # fmt: skip
     assert t.state is State.ESCALATED and any("red-to-green" in r for r in t.escalation)
 
 
@@ -238,7 +229,7 @@ def test_a_test_added_to_an_existing_test_file_counts_for_red_to_green(deps):
     """Live run: the plan added the failing test to tests/test_users.py, and red-to-green said "the change adds no new test"."""
     object.__setattr__(deps.cfg, "test_command", ("pytest",))
     old = (deps.cfg.repo / "tests" / "test_users.py").read_text()
-    impl2 = writes(**{"app__users.py": "def get(i):\n    return {'id': i} if i else None\n",
+    impl2 = writes("KIND: bug\nSTATUS: DONE", **{"app__users.py": "def get(i):\n    return {'id': i} if i else None\n",
                       "tests__test_users.py": old + "\n\ndef test_missing():\n    assert get(0) is None\n"})  # fmt: skip
     seen = []
     deps.run = lambda argv, cwd: (seen.append(cwd) or (1 if "-base" in cwd else 0), "")  # red on base, green with the fix
@@ -249,3 +240,35 @@ def test_a_test_added_to_an_existing_test_file_counts_for_red_to_green(deps):
 def test_a_review_that_fails_or_cannot_be_read_goes_to_a_person_never_through(deps):
     t = run(deps, agents(review=FakeAgent("I looked and it seems fine")))
     assert t.state is State.ESCALATED and "blind review failed" in " ".join(t.escalation) and not t.pr_url
+
+
+def test_rule11_an_interrupted_task_continues_in_its_own_session_and_worktree(deps):
+    a = agents()
+    t = run(deps, a)
+    t.running, t.session = True, "S1"  # Kiln stopped while it was working on it
+    deps.store.save(t)
+    a["rework"] = FakeAgent(IMPL(2, say="SUMMARY:\n- Open: nothing\nSTATUS: DONE"))
+    a["review"] = FakeAgent(APPROVE)
+    from kiln import wiring
+
+    assert wiring.recover(deps.store, lambda name: Pipeline(deps)) == [f"{t.id}: in_review"]
+    call = a["rework"].calls[0]
+    assert call["cwd"] == t.worktree and "last SUMMARY" in call["prompt"] and not deps.store.get(t.id).running
+
+
+def test_rule11_an_interrupted_task_with_no_session_goes_to_a_person(deps):
+    t = run(deps, agents())
+    t.running, t.session = True, ""
+    deps.store.save(t)
+    assert Pipeline(deps).recover(t).state is State.ESCALATED and "cannot resume it safely" in t.escalation[0]
+
+
+def test_rule11_a_worktree_is_removed_only_when_nothing_in_it_is_unsaved(deps):
+    t = run(deps, agents())
+    wt = deps.worktrees.path(t.id)
+    (wt / "scratch.txt").write_text("not committed")
+    assert deps.worktrees.remove_if_safe(t.id) == "uncommitted changes" and wt.exists()
+    (wt / "scratch.txt").unlink()
+    git(wt, "add", "-A")
+    git(wt, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "w")
+    assert deps.worktrees.remove_if_safe(t.id) == "commits that are on no remote" and wt.exists()

@@ -294,7 +294,7 @@ def test_a_failed_agent_says_why_in_one_line():
 
 def test_each_call_records_its_cost_for_the_audit_log(tmp_path, ws):
     r = make("triage", tmp_path, FakeEngine('{"result": "ok", "session_id": "s1", "total_cost_usd": 0.0421}'))
-    assert go(r, ws) == "ok" and r.sessions == [{"session": "s1", "cost_usd": 0.0421}]
+    assert go(r, ws) == "ok" and r.sessions == [{"session": "s1", "cost_usd": 0.0421, "context": 0}]
 
 
 def test_a_repo_with_requirements_gets_its_own_sandbox_image(tmp_path):
@@ -332,3 +332,13 @@ def test_windows_is_told_to_use_docker_desktop():
 
     assert "Docker Desktop" in containers.install_hint("docker", "windows")
     assert "Docker Desktop" in containers.start_hint("docker", "windows")
+
+
+def test_the_context_size_is_the_last_calls_not_the_runs_total(tmp_path, ws):
+    usage = {
+        "input_tokens": 9,
+        "cache_read_input_tokens": 900,
+        "iterations": [{"input_tokens": 1, "cache_read_input_tokens": 40}],
+    }
+    r = make("triage", tmp_path, FakeEngine(json.dumps({"result": "ok", "session_id": "s1", "usage": usage})))
+    assert go(r, ws) == "ok" and r.sessions[0]["context"] == 41

@@ -442,14 +442,19 @@ class SandboxRunner:
             out = json.loads(proc.stdout)
             self.session_id = str(out.get("session_id", ""))
             # what the audit log charges this call (on a subscription, Claude Code's notional cost); a live run showed $0 without it
-            self.sessions.append({"session": self.session_id, "cost_usd": float(out.get("total_cost_usd") or 0)})
+            u = out.get("usage") or {}
+            u = (u.get("iterations") or [u])[-1]  # the last model call: the session's context now, not the run's total
+            context = sum(int(u.get(k) or 0) for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
+            self.sessions.append(
+                {"session": self.session_id, "cost_usd": float(out.get("total_cost_usd") or 0), "context": context}
+            )
         except (json.JSONDecodeError, AttributeError, TypeError, ValueError):
             self.session_id = ""
         return parse_result(proc)
 
     def _stream(self, argv, timeout_s, on_step, env=None, cwd=None) -> subprocess.CompletedProcess:
         """Run the agent and read its events as they come; returns what `subprocess.run` would, with the result event as stdout."""
-        kw = {"cwd": cwd} if cwd else {}
+        kw = {"cwd": cwd, "stdin": subprocess.DEVNULL} if cwd else {}  # host: never the parent's stdin (hostagent.py)
         proc = self._popen(
             argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=dict(self.env if env is None else env), **kw
         )

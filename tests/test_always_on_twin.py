@@ -5,6 +5,7 @@ import json
 from dataclasses import replace
 
 import pytest
+from test_pipeline import writes
 from test_service import Rig, msg, pipe
 
 from kiln import intake, slack, wizard
@@ -107,10 +108,7 @@ def test_only_the_writers_own_twin_takes_a_handoff(on, deps):
 
 def test_a_twins_gate_stop_names_its_person(on, deps):
     r = on("feature")
-    infra = json.dumps(
-        {"kind": "feature", "fixable": True, "confidence": 0.9, "reasoning": "r", "affected_paths": ["terraform/main.tf"]}
-    )
-    pipe(deps, triage=FakeAgent(infra))
+    pipe(deps, implement=FakeAgent(writes("KIND: feature\nSTATUS: DONE", **{"terraform__main.tf": "region = 2\n"})))
     hear(r, "add a second region to the terraform for the api please")
     (t,) = r.tasks()
     assert t.state is State.ESCALATED and r.adapter.posts[-1].startswith("Needs ruchir (this twin's person): infra")

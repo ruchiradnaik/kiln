@@ -16,9 +16,14 @@ def sandboxed_runner(role: str, cfg=None) -> AgentRunner:
         make, image = HostRunner, runner.IMAGE
     else:
         make, image = runner.SandboxRunner, runner.repo_image(cfg.repo) if cfg.sandbox_requirements else runner.IMAGE
-    if cfg is not None and role == "review":
-        return make(role, agent=cfg.reviewer_agent, model=cfg.reviewer_model, image=image)
-    return make(role, image=image)
+    from .config import CHAT_ROLES
+
+    models = cfg.models if cfg is not None else {}
+    if role == "review":  # Codex only: Claude builds, a different model family reviews
+        return make(
+            role, agent="codex", model=models.get("review") or (cfg.reviewer_model if cfg is not None else None), image=image
+        )
+    return make(role, image=image, model=models.get("chat" if role in CHAT_ROLES else "build"))
 
 
 def doctor(runtime: str = "host") -> tuple[bool, str]:

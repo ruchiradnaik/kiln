@@ -79,7 +79,7 @@ def test_a_push_by_a_person_is_recorded_and_a_human_merge_is_recorded_with_the_m
     out = watch_once(deps.store, pl(deps), gh(state="MERGED", mergedBy={"login": "ruchir"}, headRefOid="h2"))
     t = deps.store.get(open_pr.id)
     assert out == [f"{open_pr.id}: merged by ruchir"] and t.state is State.MERGED
-    assert not deps.worktrees.path(t.id).exists()  # the worktree is dropped after the merge
+    assert deps.worktrees.path(t.id).exists()  # kept: the retention policy removes it later, and only when nothing is unsaved
 
 
 def test_a_bot_cannot_be_the_merger_of_record_and_a_closed_pr_closes_the_task(deps, open_pr):

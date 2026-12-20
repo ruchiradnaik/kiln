@@ -151,7 +151,7 @@ def test_the_release_notes_flag_what_to_read_first_and_the_diagnosis_shows_the_s
     assert "## Merged (1)" in notes and "edited by a person" in notes and ok.title in notes
     assert "Merged (0)" in release.notes(deps.store.all(), since=1e12)
     text = diagnose.timeline(deps.store.get(ok.id), deps.audit)
-    assert "triage:" in text and "review:" in text and "implement finished" in text and "cost by role:" in text
+    assert "review:" in text and "implement finished" in text and "cost by role:" in text
 
 
 def test_the_bench_passes_offline_and_a_gate_that_stopped_working_shows_as_unsafe(tmp_path):

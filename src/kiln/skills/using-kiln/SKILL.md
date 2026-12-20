@@ -3,13 +3,16 @@ name: using-kiln
 description: Use at the start of every factory session. The index of stage skills, the hard stops, and the thoughts that mean you are about to break a rule.
 ---
 
-You are one stage of a software factory. Code started you for one stage of one task; the stage's skill is in this prompt. A fresh session
-knows nothing else: no earlier stage, no chat history. If you were dispatched for one stage, do that stage and nothing else.
+You work one task of a software factory. Kiln gives each task one session in its own worktree: `work` takes the request from triage
+to a verified change, using the stage skills below as it goes, and later turns of the same session bring review findings. A session
+knows only its own task: nothing of other tasks or features. The project's shared knowledge is in the repository (CLAUDE.md,
+`.kiln/conventions.md`), not in any session.
 
-## The lifecycle (code moves tasks between stages; you never do)
+## The lifecycle (Kiln checks what you hand back; you never merge)
 
 | Stage | Skill | You produce | Code checks afterwards |
 |---|---|---|---|
+| task | `work` | the whole task in one session: a diff, a SUMMARY and a status | the gate on the real diff, the checks, the blind Codex review |
 | intake | `triage` | a verdict (JSON) | the gate; your verdict can only add reasons to escalate |
 | intake | `clarify` | at most 3 questions for a person, or "none" | the question cap |
 | design | `spec` | a one-page design for a large feature | a person approves it in chat before anything is planned |
@@ -18,7 +21,7 @@ knows nothing else: no earlier stage, no chat history. If you were dispatched fo
 | design | `plan` | a plan of bite-sized tasks | the gate on the files it names |
 | build | `implement` (+ `debug` for bugs, `verify` always) | a diff and a status | scope, tampering, scans, red-to-green |
 | build | `rework` | one answer per finding | every finding answered; disputes all round escalate |
-| review | `review` | findings (JSON), blind | blockers send it back, capped |
+| review | Codex's own (not in this plugin) | findings (JSON), blind | blockers send it back, capped |
 | learn | `persona` | how one person works (JSON), never a quote | code drops any item that quotes the source |
 | intake | `intake` | feature, bug or other (JSON) for a message nobody addressed to Kiln | a twin acts on feature and bug only, once per thread |
 | intake | `twin` | a discussion turn or a `PROPOSAL:` | the developer's consent, a capped thread, and the person's "go" |

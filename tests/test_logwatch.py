@@ -139,7 +139,7 @@ def test_serve_ticks_open_the_incident_as_a_task_with_the_incident_skill(deps, w
     assert out[-1].startswith("incident opened: incident:demo-api:/items/{item_id}:")
     (t,) = deps.store.all()
     assert t.trigger["source"] == "incident" and t.trigger["thread"] == "C1/incident" and t.pr_url
-    assert "Never touch deployment" in ag["triage"].calls[0]["prompt"]  # the incident skill rides along
+    assert "Never touch deployment" in ag["implement"].calls[0]["prompt"]  # the incident skill rides along
     assert any(e["event"] == "incident.opened" for e in deps.audit.read())
 
 

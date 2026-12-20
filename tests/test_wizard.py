@@ -29,7 +29,7 @@ def test_slack_and_teams_tables(tmp_path):
 
 def test_a_machine_with_nothing_installed_is_reported_not_crashed():
     found = dict((what.split(":")[0].split(" ")[0], ok) for ok, what in wizard.checks({}, NONE, lambda *a, **k: None))
-    assert found == {"git": False, "gh,": False, "agents": False, "Claude": False}
+    assert found == {"git": False, "gh,": False, "agents": False, "Claude": False, "skills": False}
 
 
 def test_only_the_subscription_token_is_ever_loaded_from_the_secrets_file(tmp_path):
