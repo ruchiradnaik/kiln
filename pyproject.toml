@@ -21,7 +21,7 @@ kiln-app = "kiln.cli:app"  # the setup window without a console window (the Wind
 where = ["src"]
 
 [tool.setuptools.package-data]
-"kiln" = ["skills/*/SKILL.md", "bench/*.json", "setup_ui/index.html", "setup_ui/fonts/*.woff2"]
+"kiln" = ["skills/*/SKILL.md", "bench/*.json", "setup_ui/index.html", "setup_ui/chat.html", "setup_ui/fonts/*.woff2"]
 "kiln.sandbox" = ["templates/*"]
 
 [tool.pytest.ini_options]

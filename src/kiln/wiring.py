@@ -4,6 +4,7 @@ this is the only place that knows all of them."""
 from __future__ import annotations
 
 import os
+import sys
 import threading
 import time
 from pathlib import Path
@@ -146,17 +147,32 @@ def tick(
     return out
 
 
+def update_notice(platform, notice: updates.Notice, m=None) -> None:
+    """A newer Kiln release, said once in chat: unasked in the ops thread when there is one (the local chat always has one), else to each
+    person in the thread where they next talk to Kiln (`m`, a message just handled)."""
+    ops = platform.ops("update")
+    if m is None:
+        if ops and (line := notice.for_person("#ops")):
+            channel, _, thread = ops.partition("/")
+            platform.adapter.post(channel, thread, line)
+    elif not ops and not m.user_is_bot and parse_command(m.text) is not None and (line := notice.for_person(m.user)):
+        platform.adapter.post(m.channel, m.thread, line)
+
+
 def serve(cfg_path: str, poll_s: int = 60) -> int:
     cfg, service, platform, pipeline_for, store = build(cfg_path)
     notice = updates.Notice(cfg.state_dir / "update.json")
 
     def handle(m):
         service.handle(m)
-        if not m.user_is_bot and parse_command(m.text) is not None and (line := notice.for_person(m.user)):
-            platform.adapter.post(m.channel, m.thread, line)  # once per person per release, where they talk to Kiln
+        update_notice(platform, notice, m)
 
-    server = inbound.serve(platform, handle)
-    tunnel.start()
+    if platform.name == "local":  # nothing listens: read the person's messages from the chat tables the Kiln app writes
+        pool = inbound.LoudPool(max_workers=1)
+    else:
+        server = inbound.serve(platform, handle)
+        pool = server.pool
+        tunnel.start()
     audit = AuditLog(cfg.state_dir / "audit.jsonl")
     watch = (
         logwatch.LogWatch(cfg.logs, cfg.state_dir / "logwatch.json", cfg.incidents_per_hour, cfg.incident_cooldown_s)
@@ -167,14 +183,35 @@ def serve(cfg_path: str, poll_s: int = 60) -> int:
     def loop():
         while True:
             time.sleep(poll_s)
-            server.pool.submit(
+            pool.submit(
                 lambda: tick(cfg, platform, store, audit, pipeline_for, watch=watch)
-            )  # the one worker: nothing else writes state meanwhile
+            )  # the one worker: nothing else writes state
+            pool.submit(update_notice, platform, notice)
 
     threading.Thread(target=loop, daemon=True).start()
-    where = f"{server.server_address[0]}:{server.server_address[1]}{platform.path}"
-    print(
-        f"kiln: chat at http://{where}" if platform.name == "local" else f"kiln: {platform.name} listening on {where}", flush=True
-    )
-    server.serve_forever()
-    return 0
+    if platform.name != "local":
+        print(
+            f"kiln: {platform.name} listening on {server.server_address[0]}:{server.server_address[1]}{platform.path}", flush=True
+        )
+        server.serve_forever()
+        return 0
+    print("kiln: chat in the Kiln app (This computer)", flush=True)
+    pool.submit(update_notice, platform, notice)
+    while True:
+        poll_local(platform.adapter, pool, handle)
+        time.sleep(0.5)
+
+
+def poll_local(adapter, pool, handle) -> int:
+    """Hand each new message from the person to the one worker. Returns how many."""
+    new = adapter.unhandled()
+    for m in new:
+        pool.submit(_safe, handle, m)
+    return len(new)
+
+
+def _safe(handle, m) -> None:
+    try:
+        handle(m)
+    except Exception as exc:  # noqa: BLE001 - never kill the worker; the operator sees stderr
+        print(f"kiln: handling a chat message failed: {type(exc).__name__}: {exc}", file=sys.stderr)

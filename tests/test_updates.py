@@ -4,7 +4,8 @@ import json
 
 from test_desktop import FakeJob, api
 
-from kiln import __version__, desktop, updates
+from kiln import __version__, desktop, updates, wiring
+from kiln.chat import Message
 
 NEXT = "v99.0.0"
 
@@ -85,3 +86,22 @@ def test_the_setup_window_offers_the_update_and_runs_it_as_a_job(monkeypatch, tm
     assert a.update() == {"ok": True}
     assert isinstance(a.jobs["update"], FakeJob) and a.jobs["update"].argv[-1].endswith(f"@{NEXT}")
     assert set(desktop.Bridge(a).update_check()) == {"current", "latest", "newer", "notes"}
+
+
+def test_kiln_serve_says_a_release_in_chat_unasked_where_it_can(tmp_path):
+    posts = []
+    ad = type("A", (), {"post": lambda self, c, t, x: posts.append((c, t, x))})()
+    n = updates.Notice(tmp_path / "u.json", release(), lambda: 0.0)
+    here = type("P", (), {"adapter": ad, "ops": lambda self, name: f"local/sched-{name}"})()
+    wiring.update_notice(here, n)
+    wiring.update_notice(here, n)
+    wiring.update_notice(here, n, Message("local", "local", "1", "me@x.io", "@kiln hi"))  # the ops thread already said it
+    assert [p[:2] for p in posts] == [("local", "sched-update")] and NEXT in posts[0][2]
+    posts.clear()
+    n = updates.Notice(tmp_path / "v.json", release(), lambda: 0.0)
+    none = type("P", (), {"adapter": ad, "ops": lambda self, name: ""})()
+    wiring.update_notice(none, n)  # no ops thread: wait for a person
+    wiring.update_notice(none, n, Message("slack", "C1", "1.2", "a@x.io", "talking among ourselves"))
+    wiring.update_notice(none, n, Message("slack", "C1", "1.2", "a@x.io", "@kiln fix it"))
+    wiring.update_notice(none, n, Message("slack", "C1", "1.3", "a@x.io", "@kiln and this"))
+    assert [p[:2] for p in posts] == [("C1", "1.2")]

@@ -17,7 +17,7 @@ from .chat import Message, Platform
 MAX_BODY = 1_000_000
 
 
-class _LoudPool(ThreadPoolExecutor):
+class LoudPool(ThreadPoolExecutor):
     """The one worker. A job that raises is printed to the log: before, it vanished with its future and a task sat in one state."""
 
     def submit(self, fn, /, *args, **kwargs):
@@ -30,7 +30,7 @@ def serve(
     platform: Platform, handle: Callable[[Message], None], port: int | None = None, host: str | None = None
 ) -> ThreadingHTTPServer:
     """Returns the server; the caller runs `serve_forever`. `server.pool` is the one worker, for periodic jobs too."""
-    pool = _LoudPool(max_workers=1)
+    pool = LoudPool(max_workers=1)
 
     def work(m: Message) -> None:
         try:
@@ -59,7 +59,7 @@ def serve(
                 pool.submit(work, m)
             self._reply(status, body)
 
-        def do_GET(self):  # noqa: N802 - only the pages a platform names (an OAuth install, the local chat page); everything else is 404
+        def do_GET(self):  # noqa: N802 - only the pages a platform names (an OAuth install); everything else is 404
             path, _, query = self.path.partition("?")
             if path not in platform.get:
                 return self._reply(404)

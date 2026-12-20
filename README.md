@@ -1,6 +1,6 @@
 # Kiln
 
-**A software factory that lives in your team's chat.** Ask in Google Chat, Slack or Microsoft Teams, or with no chat app on a chat page on your own machine; agents plan, build, test and review
+**A software factory that lives in your team's chat.** Ask in Google Chat, Slack or Microsoft Teams, or with no chat app in the Kiln desktop app; agents plan, build, test and review
 the change in a sandbox on your own machine; **a person merging the pull request is the only way code reaches `main`.** Kiln also reads
 your services' logs and turns a failure that keeps happening into a tested fix in a draft PR.
 

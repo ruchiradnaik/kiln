@@ -1,8 +1,8 @@
 """Updates: is a newer Kiln released, and install it the way the installer did (`uv tool install` from the release's tag).
 
 The check asks GitHub for the latest release and sends nothing about this machine or its people. It runs when the setup window opens
-(and every 6 hours while it is open) and at most once a day in `kiln serve`, which tells each person once per release, in the thread
-where they next talk to Kiln.
+(and every 6 hours while it is open) and at most once a day in `kiln serve`, which says it once per release in chat: unasked in the ops
+thread when there is one (the local chat always has one), else to each person in the thread where they next talk to Kiln.
 
 On Windows a running kiln.exe cannot be replaced, so the install starts in its own process after Kiln exits.
 shortcut: the Windows path is not run in CI (only the argv is tested); run it by hand before a release that changes it."""

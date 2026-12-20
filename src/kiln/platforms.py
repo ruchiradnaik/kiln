@@ -10,7 +10,7 @@ from pathlib import Path
 from . import config, gchat, local, onboard, signin, slack, teams
 from .chat import Platform
 
-PATHS = {"gchat": "/chat", "slack": "/slack/events", "teams": "/api/messages", "local": local.PATH}
+PATHS = {"gchat": "/chat", "slack": "/slack/events", "teams": "/api/messages", "local": ""}
 # the secrets each platform needs, by environment variable name (gchat's webhook variables are named in [gchat.webhooks])
 SECRETS = {
     "gchat": (),
@@ -77,16 +77,9 @@ def build(cfg: config.Config, env=None) -> Platform:
         ops = c.get("ops_conversation", "")
         sched = lambda n: f"{ops}/sched-{n}" if ops else ""  # noqa: E731
     elif name == "local":
-        if host not in ("127.0.0.1", "localhost", "::1"):
-            raise config.ConfigError(
-                "[local] host must be 127.0.0.1: the local chat page has no sign-in, so only this machine may reach it"
-            )
-        user = c.get("user") or next(iter(cfg.triggerers), "")
-        if not user:
-            raise config.ConfigError("[local] user (or a first entry in triggerers) names the person who chats on this machine")
-        adapter = local.LocalAdapter(logs)
-        http = local.make_http(adapter, user)
-        get[local.PATH] = local.page
+        local.person(cfg)  # nobody named: refuse at start, not at the first message
+        adapter = local.LocalAdapter(local.store(cfg.state_dir))
+        http = None  # nothing listens: the Kiln app and `kiln serve` share the chat tables (local.py)
         sched = lambda n: f"local/sched-{n}"  # noqa: E731
     else:
         raise config.ConfigError(f"chat_platform {name!r} is not one of {sorted(PATHS)}")

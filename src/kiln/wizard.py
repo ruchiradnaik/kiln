@@ -169,7 +169,7 @@ def _logs(repos: list[dict], old: list[dict]) -> list[str]:
 
 def current(keep: dict) -> dict:
     """The window's fields from an existing config (parsed), so opening the window shows what is set. Secrets are never read back."""
-    plat = keep.get("chat_platform", "gchat" if keep else "local")  # a first install starts on the chat page that needs no app
+    plat = keep.get("chat_platform", "gchat" if keep else "local")  # a first install starts on the chat that needs no app
     c = keep.get(plat, {})
     first_log = {}
     for x in keep.get("logs", []):
