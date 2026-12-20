@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.0 (2026-12-20)
+
+- **Updates**: `kiln update` installs the latest release. The setup window shows *Update to vX.Y.Z* when one is out and reopens Kiln
+  after installing it; `kiln serve` tells each person once per release, in the thread where they next talk to Kiln.
+
 ## 1.1.0 (2026-12-20)
 
 - **No chat app needed**: `chat_platform = "local"` serves a chat page at `http://127.0.0.1:<port>/local` from `kiln serve`. The setup

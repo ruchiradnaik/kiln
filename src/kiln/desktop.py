@@ -17,11 +17,12 @@ import threading
 import tomllib
 from pathlib import Path
 
-from . import config, onboard, signin, slack, wizard
+from . import __version__, config, onboard, signin, slack, updates, wizard
 from .sandbox import runner
 
 TOKEN_RE = re.compile(r"sk-ant-oat01-[A-Za-z0-9_\-]+")
 MAX_LINES = 400
+START_ENV = "KILN_START_AFTER_UPDATE"
 
 
 class Job:
@@ -336,6 +337,37 @@ class Api:
             self.jobs["factory"].stop()
         return {"ok": True}
 
+    # ---- updates (updates.py)
+    def update_check(self, _=None) -> dict:
+        tag = updates.latest()
+        return {
+            "current": __version__,
+            "latest": tag,
+            "newer": updates.newer(tag),
+            "notes": updates.notes_url(tag) if tag else "",
+        }
+
+    def update(self, _=None) -> dict:
+        """Install the latest release. Here it runs as the `update` job (its output in the console), then the page asks for `relaunch`.
+        On Windows it installs after this window closes, then reopens the Kiln app."""
+        tag, uv_path = updates.latest(), updates.uv(self.which)
+        if why := updates.why_not(tag, uv_path):
+            return {"ok": False, "error": why}
+        argv = updates.install_argv(tag, uv_path)
+        if updates.WINDOWS:
+            self.stop()
+            updates.after_exit(argv, [str(Path(sys.argv[0]).with_name("kiln-app.exe"))])
+            return {"ok": True, "closing": True}
+        return self._start("update", argv)
+
+    def relaunch(self, _=None) -> dict:
+        """Start the updated Kiln in place of this one: the window reopens, and Kiln starts again if it was running."""
+        was = bool(self.jobs.get("factory") and self.jobs["factory"].running)
+        self.stop()
+        exe = sys.argv[0] if Path(sys.argv[0]).is_file() else (self.which("kiln") or "kiln")
+        os.execve(exe, [exe, "-c", str(self.cfg_path), "setup"], {**os.environ, **({START_ENV: "1"} if was else {})})
+        return {"ok": True}  # not reached
+
 
 # A fixed hostname that survives restarts: Kiln keeps this named Cloudflare tunnel running (tunnel.py).
 TUNNEL_FIELD = ("tunnel", "Cloudflare tunnel token (optional, keeps the public URL stable)", True, "FACTORY_TUNNEL_TOKEN")
@@ -456,6 +488,18 @@ class Bridge:
     def stop(self) -> dict:
         return self._api.stop()
 
+    def update_check(self) -> dict:
+        return self._api.update_check()
+
+    def update(self) -> dict:
+        r = self._api.update()
+        if r.get("closing") and self._window:
+            self._window.destroy()
+        return r
+
+    def relaunch(self) -> dict:
+        return self._api.relaunch()
+
     def pick_folder(self) -> str | None:
         import webview
 
@@ -488,6 +532,8 @@ def run(cfg_path: str) -> int:
         print("kiln setup needs pywebview: pip install pywebview")
         return 1
     api = Api(cfg_path)
+    if os.environ.pop(START_ENV, ""):  # reopened by an update while Kiln was running: start it again
+        api.start()
     bridge = Bridge(api)
     bridge._window = webview.create_window("Kiln setup", html=page(), js_api=bridge, width=1180, height=800, min_size=(960, 660),
                                            background_color="#0B191B")  # fmt: skip

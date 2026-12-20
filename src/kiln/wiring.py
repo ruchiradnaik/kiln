@@ -8,7 +8,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import config, engine, github, inbound, logwatch, persona, platforms, schedule, tunnel, vcs
+from . import config, engine, github, inbound, logwatch, persona, platforms, schedule, tunnel, updates, vcs
 from . import twins as twinmod
 from .actors import FACTORY
 from .audit import AuditLog
@@ -20,6 +20,7 @@ from .knowledge import conventions_for
 from .pipeline import Deps, Pipeline
 from .service import Service
 from .tasks import State, TaskStore
+from .triggers import parse_command
 from .worktrees import Worktrees
 
 
@@ -147,7 +148,14 @@ def tick(
 
 def serve(cfg_path: str, poll_s: int = 60) -> int:
     cfg, service, platform, pipeline_for, store = build(cfg_path)
-    server = inbound.serve(platform, service.handle)
+    notice = updates.Notice(cfg.state_dir / "update.json")
+
+    def handle(m):
+        service.handle(m)
+        if not m.user_is_bot and parse_command(m.text) is not None and (line := notice.for_person(m.user)):
+            platform.adapter.post(m.channel, m.thread, line)  # once per person per release, where they talk to Kiln
+
+    server = inbound.serve(platform, handle)
     tunnel.start()
     audit = AuditLog(cfg.state_dir / "audit.jsonl")
     watch = (

@@ -127,8 +127,9 @@ On macOS use a launchd agent with the same command. `kiln doctor` checks the rep
 
 ## 7. Upgrade and remove
 
-Upgrade: run the install command again (or `uv tool install --force --python 3.13 "git+https://github.com/ruchiradnaik/kiln@<tag>"`),
-then open `kiln setup` and press *Build sandbox image* again.
+Upgrade: when a new release is out, the setup window shows *Update to vX.Y.Z* at the top right and Kiln says so once in chat, the
+next time you talk to it. Press it: Kiln installs the release and reopens (and starts again if it was running). Or run `kiln update`,
+or the install command again. Then press *Build sandbox image* again. The check only asks GitHub for the latest release tag.
 
 Remove: `uv tool uninstall kiln`, delete `~/Applications/Kiln.app` (macOS) or `~/.local/share/applications/kiln.desktop` (Linux),
 delete `~/.kiln/` (settings, state, saved sign-ins), and remove the chat app from your workspace.
