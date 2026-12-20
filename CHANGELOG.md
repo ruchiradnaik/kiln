@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.5.0 (2026-12-20)
+
+- **The Kiln desktop app (Tauri), first part** (PLAN_DESKTOP_APP.md D1): `desktop/` holds a Tauri shell, a real Kiln app with Kiln's
+  name and logo in the Dock and the menu bar, a tray icon (Open chat, Settings, Quit), and closing the chat keeps Kiln working. Its
+  pages are the same chat and setup pages; their calls go to `kiln app-bridge`, the Python engine, as JSON lines.
+- **The installers ship the desktop app** (D2): each release builds it for macOS (Apple silicon, Intel), Windows and Linux and
+  attaches it to the release; `install.sh` and `install.ps1` install it next to the engine (the older launcher when a release has no
+  app). *Update now* and `kiln update` run the installer for the new release, so the engine and the app update together.
+
 ## 1.4.0 (2026-12-20)
 
 - **Replies show Kiln working**: the Kiln app shows each step Claude Code takes as it takes it ("Reading app/orders.py",

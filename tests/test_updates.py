@@ -28,25 +28,23 @@ def test_the_latest_release_is_a_version_tag_or_nothing():
 def test_only_an_installer_install_updates_itself():
     assert updates.from_installer("/Users/x/.local/share/uv/tools/kiln")
     assert not updates.from_installer("/Users/x/code/kiln/.venv")
-    assert "source checkout" in updates.why_not(NEXT, "/bin/uv", prefix="/x/.venv")
-    assert "uv is not" in updates.why_not(NEXT, "", prefix="/x/tools/kiln")
-    assert "latest release" in updates.why_not(f"v{__version__}", "/bin/uv", prefix="/x/tools/kiln")
-    assert updates.why_not(NEXT, "/bin/uv", prefix="/x/tools/kiln") == ""
+    assert "source checkout" in updates.why_not(NEXT, prefix="/x/.venv")
+    assert "latest release" in updates.why_not(f"v{__version__}", prefix="/x/tools/kiln")
+    assert updates.why_not(NEXT, prefix="/x/tools/kiln") == ""
 
 
-def test_kiln_update_runs_the_installers_command(monkeypatch, tmp_path):
-    uv = tmp_path / "uv"
-    uv.write_text("")
+def test_an_update_runs_the_installer_so_the_engine_and_the_app_both_update(monkeypatch):
+    sh = updates.install_argv(NEXT, windows=False)
+    assert sh == ["/bin/sh", "-c", f"curl -fsSL {updates.SITE}/install.sh | KILN_REF={NEXT} KILN_NO_SETUP=1 sh"]
+    ps = updates.install_argv(NEXT, windows=True)
+    assert ps[0] == "powershell" and f"$env:KILN_REF='{NEXT}'" in ps[-1] and "install.ps1 | iex" in ps[-1]
     monkeypatch.setattr(updates, "from_installer", lambda prefix: True)
     monkeypatch.setattr(updates, "WINDOWS", False)
     calls, out = [], []
-    rc = updates.run(out.append, release(), lambda n: str(uv), lambda argv: calls.append(argv) or 0)
-    assert rc == 0 and calls == [
-        [str(uv), "tool", "install", "--force", "--python", "3.13", f"git+https://github.com/{updates.REPO}@{NEXT}"]
-    ]
+    assert updates.run(out.append, release(), lambda argv: calls.append(argv) or 0) == 0 and calls == [sh]
     assert "Updated to v99.0.0" in out[-1]
-    assert updates.run(out.append, release(), lambda n: str(uv), lambda argv: 1) == 1 and "unchanged" in out[-1]
-    assert updates.run(out.append, offline, lambda n: str(uv), lambda argv: 0) == 1 and "Could not ask" in out[-1]
+    assert updates.run(out.append, release(), lambda argv: 1) == 1 and "unchanged" in out[-1]
+    assert updates.run(out.append, offline, lambda argv: 0) == 1 and "Could not ask" in out[-1]
 
 
 def test_on_windows_the_install_waits_for_kiln_to_exit():
@@ -77,14 +75,13 @@ def test_each_person_hears_of_a_release_once_and_github_is_asked_once_a_day(tmp_
 def test_the_setup_window_offers_the_update_and_runs_it_as_a_job(monkeypatch, tmp_path):
     a = api(tmp_path)
     monkeypatch.setattr(updates, "latest", lambda fetch=None: NEXT)
-    monkeypatch.setattr(updates, "uv", lambda which=None: "/bin/uv")
     monkeypatch.setattr(updates, "WINDOWS", False)
     assert a.update_check() == {"current": __version__, "latest": NEXT, "newer": True, "notes": updates.notes_url(NEXT)}
     monkeypatch.setattr(updates, "from_installer", lambda prefix=None: False)
     assert "source checkout" in a.update()["error"]
     monkeypatch.setattr(updates, "from_installer", lambda prefix=None: True)
     assert a.update() == {"ok": True}
-    assert isinstance(a.jobs["update"], FakeJob) and a.jobs["update"].argv[-1].endswith(f"@{NEXT}")
+    assert isinstance(a.jobs["update"], FakeJob) and f"KILN_REF={NEXT}" in a.jobs["update"].argv[-1]
     assert set(desktop.Bridge(a).update_check()) == {"current", "latest", "newer", "notes"}
 
 

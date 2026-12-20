@@ -125,6 +125,14 @@ On macOS use a launchd agent with the same command. `kiln doctor` checks the rep
 | Chat messages never arrive | the app's endpoint URL, then Kiln's stderr; a 401 means the audience, signing secret or app id does not match |
 | Nothing posts back | the webhook (Google Chat) or bot token (Slack) or client secret (Teams), and that the app is in the space or team |
 
+## 6b. The desktop app
+
+Each release has a desktop app built from `desktop/` (Tauri): `Kiln-macos-arm64.app.tar.gz`, `Kiln-macos-x64.app.tar.gz`,
+`Kiln-windows-x64-setup.exe` and `Kiln-linux-x64.AppImage`. The installers put it in `~/Applications/Kiln.app`, the Start menu or
+`~/.local/share/kiln/`. It is unsigned: installed by the one-line command it opens normally; a copy downloaded with a browser may need
+right-click, Open (macOS) or *More info, Run anyway* (Windows). The app starts the engine (`kiln app-bridge`) itself; its log is
+`~/.kiln/app.log`. To build it yourself: `cd desktop && npm ci && npx tauri build` (Rust and Python with Kiln installed).
+
 ## 7. Upgrade and remove
 
 Upgrade: when a new release is out, the setup window shows *Update to vX.Y.Z* at the top right and Kiln says so once in chat

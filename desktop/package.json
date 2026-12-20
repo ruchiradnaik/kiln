@@ -1,0 +1,12 @@
+{
+  "name": "kiln-desktop",
+  "private": true,
+  "description": "The Kiln desktop app: a Tauri shell around the Python engine (PLAN_DESKTOP_APP.md)",
+  "scripts": {
+    "dev": "tauri dev",
+    "build": "tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0"
+  }
+}
