@@ -59,12 +59,17 @@ def main(argv: list[str] | None = None) -> int:
     wk.add_argument("--job", required=True)
     wk.add_argument("--coordinator", default="")
     sub.add_parser("update", help="install the latest Kiln release, the way the installer did")
+    sub.add_parser("app-bridge", help="the Kiln desktop app's engine: JSON lines on stdin and stdout (the app starts it)")
     sub.add_parser("tasks", help="list tasks and their state")
     sub.add_parser("metrics", help="merged without human edits, rework rounds, time to PR, escalation rate, cost")
     sub.add_parser("audit-verify", help="check the audit log's hash chain")
     g = sub.add_parser("gate", help="what the escalation rules say about these files")
     g.add_argument("files", nargs="+")
     a = p.parse_args(argv)
+    if a.cmd == "app-bridge":
+        from . import appbridge
+
+        return appbridge.main(a.config)
     if a.cmd == "update":
         from . import updates
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **The Kiln desktop app (Tauri), first part** (PLAN_DESKTOP_APP.md D1): `desktop/` holds a Tauri shell, a real Kiln app with Kiln's
+  name and logo in the Dock and the menu bar, a tray icon (Open chat, Settings, Quit), and closing the chat keeps Kiln working. Its
+  pages are the same chat and setup pages; their calls go to `kiln app-bridge`, the Python engine, as JSON lines. Not shipped by the
+  installer yet (D2).
+
 ## 1.4.0 (2026-12-20)
 
 - **Replies show Kiln working**: the Kiln app shows each step Claude Code takes as it takes it ("Reading app/orders.py",

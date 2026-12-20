@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Kiln's own two pages, loaded from the app: they may call the bridge and pick a folder. Nothing is loaded from the network.",
+  "windows": ["settings", "chat"],
+  "permissions": ["core:default", "dialog:default"]
+}
