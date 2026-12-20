@@ -8,13 +8,13 @@
 # Nothing here needs sudo. Read it before you run it: it is short on purpose.
 #
 # Settings (environment variables):
-#   KILN_REF=v1.3.0        the release to install (a tag, a branch or a commit)
+#   KILN_REF=v1.4.0        the release to install (a tag, a branch or a commit)
 #   KILN_SOURCE=...        a full uv source instead, e.g. git+file:///path/to/kiln@branch (for testing)
 #   KILN_NO_APP=1          skip the desktop app
 #   KILN_NO_SETUP=1        do not open the setup wizard at the end
 set -eu
 
-KILN_REF="${KILN_REF:-v1.3.0}"
+KILN_REF="${KILN_REF:-v1.4.0}"
 KILN_SOURCE="${KILN_SOURCE:-git+https://github.com/ruchiradnaik/kiln@${KILN_REF}}"
 SITE="https://kiln.ruchiradnaik.dev"
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.4.0 (2026-12-20)
 
 - **Replies show Kiln working**: the Kiln app shows each step Claude Code takes as it takes it ("Reading app/orders.py",
   "Running pytest -q"), then the answer, formatted (headings, lists, code), with the steps folded above it.
