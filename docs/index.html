@@ -7,8 +7,8 @@
 <meta property="og:type" content="website">
 <meta property="og:title" content="Kiln: a software factory in your team's chat">
 <meta property="og:description" content="Ask in chat. Agents build in a sandbox, a second model reviews blind, a person merges. It also fixes what your logs say is broken.">
-<meta property="og:url" content="https://ruchiradnaik.github.io/kiln/">
-<meta property="og:image" content="https://ruchiradnaik.github.io/kiln/assets/kiln-512.png">
+<meta property="og:url" content="https://kiln.ruchiradnaik.dev/">
+<meta property="og:image" content="https://kiln.ruchiradnaik.dev/assets/kiln-512.png">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="assets/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="assets/geist-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -199,7 +199,7 @@ footer .grow{flex:1}
   <div class="frame" id="get"><span class="cx"></span>
    <span class="label">Install</span>
    <div class="seg" role="group" aria-label="Your system"><button type="button" data-os="unix" aria-pressed="true">macOS · Linux</button><button type="button" data-os="win" aria-pressed="false">Windows</button></div>
-   <div class="cmd"><code id="cmd">curl -fsSL https://ruchiradnaik.github.io/kiln/install.sh | sh</code>
+   <div class="cmd"><code id="cmd">curl -fsSL https://kiln.ruchiradnaik.dev/install.sh | sh</code>
     <button class="btn" id="copy" type="button" aria-label="Copy the install command"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg>Copy</button></div>
    <p class="hint" id="cmd-hint">Run it in a terminal. It installs the <code>kiln</code> command (with <a href="https://docs.astral.sh/uv/">uv</a>, from this release on GitHub), adds a Kiln app, and opens the setup wizard. No sudo. Running it again upgrades. <a id="script" href="install.sh">Read the script</a> first: it is short.</p>
    <span class="label">The setup wizard then</span>
@@ -346,9 +346,9 @@ $('progress').innerHTML=secs.map(()=>'<i></i>').join('');
 function mark(i){links.forEach((a,j)=>a.setAttribute('aria-current',j==i));[...$('progress').children].forEach((p,j)=>p.className=j==i?'cur':j<i?'done':'')}
 const io=new IntersectionObserver(es=>{for(const e of es)if(e.isIntersecting)mark(secs.indexOf(e.target))},{rootMargin:'-45% 0px -50% 0px'});
 secs.forEach(s=>io.observe(s));mark(0);
-const OS={unix:{cmd:'curl -fsSL https://ruchiradnaik.github.io/kiln/install.sh | sh',script:'install.sh',ps:false,
+const OS={unix:{cmd:'curl -fsSL https://kiln.ruchiradnaik.dev/install.sh | sh',script:'install.sh',ps:false,
   hint:'Run it in a terminal. It installs the <code>kiln</code> command (with <a href="https://docs.astral.sh/uv/">uv</a>, from this release on GitHub), adds a Kiln app, and opens the setup wizard. No sudo. Running it again upgrades. <a id="script" href="install.sh">Read the script</a> first: it is short.'},
- win:{cmd:'powershell -ExecutionPolicy ByPass -c "irm https://ruchiradnaik.github.io/kiln/install.ps1 | iex"',script:'install.ps1',ps:true,
+ win:{cmd:'powershell -ExecutionPolicy ByPass -c "irm https://kiln.ruchiradnaik.dev/install.ps1 | iex"',script:'install.ps1',ps:true,
   hint:'Run it in PowerShell. It installs the <code>kiln</code> command (with <a href="https://docs.astral.sh/uv/">uv</a>, from this release on GitHub), adds Kiln to the Start menu, and opens the setup wizard. No administrator rights. Running it again upgrades. <a id="script" href="install.ps1">Read the script</a> first: it is short.'}};
 function pick(os){const o=OS[os];$('cmd').textContent=o.cmd;$('cmd').classList.toggle('ps',o.ps);$('cmd-hint').innerHTML=o.hint;
  document.querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.os==os))}

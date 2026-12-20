@@ -1,6 +1,6 @@
 # Kiln installer for Windows.
 #
-#   powershell -ExecutionPolicy ByPass -c "irm https://ruchiradnaik.github.io/kiln/install.ps1 | iex"
+#   powershell -ExecutionPolicy ByPass -c "irm https://kiln.ruchiradnaik.dev/install.ps1 | iex"
 #
 # Installs the `kiln` command with uv (an isolated Python 3.13 install of one tagged release, from GitHub), adds Kiln to the Start menu,
 # then opens the setup wizard. Running it again upgrades in place. Nothing here needs administrator rights. Read it before you run it.
@@ -14,7 +14,7 @@
 $ErrorActionPreference = 'Stop'
 $KilnRef = if ($env:KILN_REF) { $env:KILN_REF } else { 'v1.0.1' }
 $Source = if ($env:KILN_SOURCE) { $env:KILN_SOURCE } else { "git+https://github.com/ruchiradnaik/kiln@$KilnRef" }
-$Site = 'https://ruchiradnaik.github.io/kiln'
+$Site = 'https://kiln.ruchiradnaik.dev'
 
 function Say([string]$m) { Write-Host "==> $m" -ForegroundColor Green }
 function Note([string]$m) { Write-Host "    $m" }
