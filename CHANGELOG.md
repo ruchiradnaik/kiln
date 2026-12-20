@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.0 (2026-12-20)
+
+- **The Kiln app is the chat**: with This computer, starting Kiln opens the chat in a desktop window of its own, in the setup window's
+  design (and opening the app starts Kiln). Nothing listens on a port any more: the app and `kiln serve` share the chat tables in
+  `<state_dir>/chat.db`. Pull requests show as cards; a mention of you or a question to you raises a desktop notification (macOS,
+  Linux). The browser chat page from 1.1.0 is gone, and so are its earlier threads.
+- **Update notices in chat**: a new release is posted in chat unasked, once, in the ops thread (the This computer chat always has one).
+  In the Kiln app the notice has an *Update now* button.
+
 ## 1.2.0 (2026-12-20)
 
 - **Updates**: `kiln update` installs the latest release. The setup window shows *Update to vX.Y.Z* when one is out and reopens Kiln

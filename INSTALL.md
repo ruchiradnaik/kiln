@@ -20,7 +20,7 @@ been run live yet. Windows (1.0.1) and Linux are installed and tested on every c
 | OrbStack (macOS), Docker Desktop (Windows) or Docker, running | the setup wizard checks it and builds the sandbox image for you |
 | Claude Code installed | `npm install -g @anthropic-ai/claude-code` |
 | Codex installed (recommended: a second model reviews) | `npm install -g @openai/codex`. No Codex? Claude reviews instead |
-| A chat platform (optional) | Google Chat, Slack or Microsoft Teams, and rights to create an app there. Without one, Kiln serves a chat page on this machine |
+| A chat platform (optional) | Google Chat, Slack or Microsoft Teams, and rights to create an app there. Without one, the Kiln app is the chat |
 
 ## 2. Install and open the setup wizard
 
@@ -63,7 +63,7 @@ terminal, and no credential is typed into a browser page of ours:
    work, the window has a masked paste box as a fallback.
 3. **People and repositories:** who may start work, which repos Kiln knows, a log file per repo to watch (self-healing), whether Codex
    reviews, your twin, a weekly retro.
-4. **Chat:** pick This computer (no chat app: after `kiln serve`, open `http://127.0.0.1:8080/local`), Google Chat, Slack or Teams. The window shows the steps for that platform next to the fields; secret fields are masked. Secrets (webhook URL, signing
+4. **Chat:** pick This computer (no chat app: the Kiln app is the chat, in a window of its own that opens when Kiln starts), Google Chat, Slack or Teams. The window shows the steps for that platform next to the fields; secret fields are masked. Secrets (webhook URL, signing
    secret, bot token, app password) go to the same 0600 file, never into `kiln.toml`.
 5. **Save and start:** Save stays disabled while anything required is missing, and lists what. It writes `kiln.toml` (an existing file
    is kept as `kiln.toml.bak`, and settings the window does not show are kept) and starts Kiln. Closing the window stops Kiln; to keep it running
@@ -127,8 +127,8 @@ On macOS use a launchd agent with the same command. `kiln doctor` checks the rep
 
 ## 7. Upgrade and remove
 
-Upgrade: when a new release is out, the setup window shows *Update to vX.Y.Z* at the top right and Kiln says so once in chat, the
-next time you talk to it. Press it: Kiln installs the release and reopens (and starts again if it was running). Or run `kiln update`,
+Upgrade: when a new release is out, the setup window shows *Update to vX.Y.Z* at the top right and Kiln says so once in chat
+(the This computer chat gets an *Update now* button; other chats hear it the next time they talk to Kiln). Press it: Kiln installs the release and reopens (and starts again if it was running). Or run `kiln update`,
 or the install command again. Then press *Build sandbox image* again. The check only asks GitHub for the latest release tag.
 
 Remove: `uv tool uninstall kiln`, delete `~/Applications/Kiln.app` (macOS) or `~/.local/share/applications/kiln.desktop` (Linux),

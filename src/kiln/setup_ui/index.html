@@ -283,6 +283,7 @@ input.err,textarea.err{border-color:var(--red);box-shadow:0 0 0 3px rgba(255,59,
     <button class="go" id="b-save" onclick="save()"><span class="sq"><svg class="i"><use href="#i-ok"/></svg></span><span class="tx">Save settings</span></button>
     <button class="btn" id="b-start" onclick="run('start')"><svg class="i"><use href="#i-play"/></svg>Start Kiln</button>
     <button class="btn" id="b-stop" onclick="run('stop')"><svg class="i"><use href="#i-stop"/></svg>Stop</button>
+    <button class="btn" id="b-chat" onclick="run('open_chat')"><svg class="i"><use href="#i-arrow"/></svg>Open chat</button>
    </div>
    <pre class="log" id="log-factory"></pre>
   </section>
@@ -421,7 +422,7 @@ function paint(s,full){
  const running=k=>!!(J[k]&&J[k].running);
  $('b-build').disabled=running('sandbox');$('b-claude').disabled=running('claude');
  if(running('claude'))$('code-box').open=true;
- $('b-start').disabled=running('factory');$('b-start').lastChild.textContent=running('factory')?'Running':'Start Kiln';$('b-stop').disabled=!running('factory');
+ $('b-start').disabled=running('factory');$('b-start').lastChild.textContent=running('factory')?'Running':'Start Kiln';$('b-stop').disabled=!running('factory');$('b-chat').hidden=!(running('factory')&&plat=='local');
  $('console').innerHTML=Object.entries(J).map(([k,j])=>`<h4>${esc(k)} · ${j.running?'running':'exit '+j.code}</h4>${esc(j.lines.join('\n'))}`).join('')||'<span style="color:var(--dim)">Nothing has run yet.</span>';
  tabs()}
 

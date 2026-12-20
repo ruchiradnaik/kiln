@@ -28,6 +28,8 @@ SCHEMA = (
     "CREATE TABLE IF NOT EXISTS features (id TEXT PRIMARY KEY, body TEXT)",
     "CREATE TABLE IF NOT EXISTS messages (seq INTEGER PRIMARY KEY, feature TEXT, recipient TEXT, body TEXT, seen INTEGER)",
     "CREATE TABLE IF NOT EXISTS versions (feature TEXT, path TEXT, seq INTEGER, hash TEXT)",
+    "CREATE TABLE IF NOT EXISTS chat_threads (id TEXT PRIMARY KEY, title TEXT, created REAL, last REAL)",
+    "CREATE TABLE IF NOT EXISTS chat_messages (seq INTEGER PRIMARY KEY, thread TEXT, author TEXT, kind TEXT, text TEXT, at REAL)",
 )
 
 
@@ -68,7 +70,9 @@ class Db:
         cur.execute("BEGIN" if self.pg else "BEGIN IMMEDIATE")
         try:
             if self.pg:
-                cur.execute("LOCK TABLE jobs, claims, tasks, audit, counters, features, messages, versions IN EXCLUSIVE MODE")
+                cur.execute(
+                    "LOCK TABLE jobs, claims, tasks, audit, counters, features, messages, versions, chat_threads, chat_messages IN EXCLUSIVE MODE"
+                )
             yield C()
             cur.execute("COMMIT")
         except BaseException:
@@ -175,3 +179,51 @@ class SqlTasks(TaskStore):
         with self.db.tx() as c:
             rows = c.execute("SELECT body FROM tasks ORDER BY created").fetchall()
         return [Task(**{**d, "state": State(d["state"])}) for d in (json.loads(r[0]) for r in rows)]
+
+
+class SqlChat:
+    """The Kiln app's chat (PLAN_TEAM_CHAT.md): threads and messages, append-only, in order. On this machine the app writes a person's
+    messages and `kiln serve` writes Kiln's, both to one SQLite file; on the hub (C1) the same tables are in Postgres. `author` is a
+    person's login or `kiln`; `kind` is `text`, or `notice` for a release."""
+
+    def __init__(self, db: Db, clock):
+        self.db, self.clock = db, clock
+
+    def post(self, thread: str, author: str, text: str, kind: str = "text") -> int:
+        now = self.clock()
+        with self.db.tx() as c:
+            seq = self.db.next(c, "chat")
+            if c.execute("SELECT 1 FROM chat_threads WHERE id = ?", (thread,)).fetchone():
+                c.execute("UPDATE chat_threads SET last = ? WHERE id = ?", (now, thread))
+            else:
+                c.execute("INSERT INTO chat_threads VALUES (?, ?, ?, ?)", (thread, text[:80], now, now))
+            c.execute("INSERT INTO chat_messages VALUES (?, ?, ?, ?, ?, ?)", (seq, thread, author, kind, text, now))
+        return seq
+
+    def _rows(self, where: str, args: tuple) -> list[dict]:
+        with self.db.tx() as c:
+            rows = c.execute(f"SELECT seq, thread, author, kind, text, at FROM chat_messages WHERE {where} ORDER BY seq", args)  # noqa: S608 - fixed clauses
+            return [dict(zip(("seq", "thread", "author", "kind", "text", "at"), r, strict=True)) for r in rows.fetchall()]
+
+    def messages(self, thread: str, after: int = 0) -> list[dict]:
+        return self._rows("thread = ? AND seq > ?", (thread, after))
+
+    def since(self, after: int) -> list[dict]:
+        """Every message after `after`, in every thread: what `kiln serve` has not handled yet, what the app has not shown yet."""
+        return self._rows("seq > ?", (after,))
+
+    def threads(self, limit: int = 50) -> list[dict]:
+        with self.db.tx() as c:
+            rows = c.execute("SELECT id, title, last FROM chat_threads ORDER BY last DESC LIMIT ?", (limit,)).fetchall()
+        return [{"id": i, "title": t, "last": last} for i, t, last in rows]
+
+    def cursor(self, name: str, value: int | None = None) -> int:
+        """A reader's place in the chat, kept in the database (`kiln serve` resumes where it stopped)."""
+        key = f"chat-cursor-{name}"
+        with self.db.tx() as c:
+            if value is not None:
+                c.execute("DELETE FROM counters WHERE name = ?", (key,))
+                c.execute("INSERT INTO counters VALUES (?, ?)", (key, value))
+                return value
+            row = c.execute("SELECT value FROM counters WHERE name = ?", (key,)).fetchone()
+            return row[0] if row else 0

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "kiln"
-version = "1.2.0"
+version = "1.3.0"
 description = "Kiln: a chat-native software factory: digital twins discuss, one agent builds in a worktree, code-run checks and a blind reviewer gate every PR, a human merges."
 requires-python = ">=3.13"
 license = "Apache-2.0"
@@ -21,7 +21,7 @@ kiln-app = "kiln.cli:app"  # the setup window without a console window (the Wind
 where = ["src"]
 
 [tool.setuptools.package-data]
-"kiln" = ["skills/*/SKILL.md", "bench/*.json", "setup_ui/index.html", "setup_ui/fonts/*.woff2"]
+"kiln" = ["skills/*/SKILL.md", "bench/*.json", "setup_ui/index.html", "setup_ui/chat.html", "setup_ui/fonts/*.woff2"]
 "kiln.sandbox" = ["templates/*"]
 
 [tool.pytest.ini_options]

@@ -1,7 +1,8 @@
 """`kiln setup`: the setup wizard, a desktop window on this machine (pywebview: the OS's own web view inside a native window). No web
 server, no port, no browser: the page is loaded from a string and calls Python through the web view's in-process bridge, so secrets typed
 into it go straight to the 0600 secrets file. It checks the machine, signs you in (Claude and Codex, your own accounts, through
-their own login commands), takes the repos, people and chat platform, writes kiln.toml and starts Kiln.
+their own login commands), takes the repos, people and chat platform, writes kiln.toml and starts Kiln. With the local chat
+(This computer), Kiln is the chat app: the chat opens in a second window of its own, also loaded from a string (chatwin.py).
 
 Not run against the real `claude setup-token` / `codex login` yet: how they print their result is taken from their docs."""
 
@@ -17,7 +18,7 @@ import threading
 import tomllib
 from pathlib import Path
 
-from . import __version__, config, onboard, signin, slack, updates, wizard
+from . import __version__, chatwin, config, local, onboard, signin, slack, updates, wizard
 from .sandbox import runner
 
 TOKEN_RE = re.compile(r"sk-ant-oat01-[A-Za-z0-9_\-]+")
@@ -337,6 +338,14 @@ class Api:
             self.jobs["factory"].stop()
         return {"ok": True}
 
+    def local_chat(self):
+        """(the chat tables, the person who chats here) when the saved config uses This computer (`chat_platform = "local"`), else None."""
+        try:
+            cfg = config.load(self.cfg_path)
+            return (local.store(cfg.state_dir), local.person(cfg)) if cfg.chat_platform == "local" else None
+        except (config.ConfigError, OSError):
+            return None
+
     # ---- updates (updates.py)
     def update_check(self, _=None) -> dict:
         tag = updates.latest()
@@ -383,8 +392,8 @@ PUBLIC_FIELD = (
 # What each chat platform needs: (key, label, secret, secrets-file name). Secret fields are masked and never go into kiln.toml.
 PLATFORMS = {
     "local": ("This computer (no chat app)", [
-        "Nothing to set up: Kiln serves a chat page on this machine.",
-        "After setup, start Kiln and open http://127.0.0.1:<port>/local in your browser.",
+        "Nothing to set up: the Kiln app is the chat.",
+        "After setup, press Start Kiln: the chat opens in a window of its own. Opening the Kiln app later starts Kiln and the chat.",
         "Only this computer can reach the page. Switch to Slack, Teams or Google Chat when your team wants in.",
     ], []),
     "gchat": ("Google Chat", [s.replace("<public_url>", "YOUR-HUB") for s in onboard.GCHAT_STEPS],
@@ -442,7 +451,7 @@ class Bridge:
         return safe
 
     def __init__(self, api: Api):
-        self._api, self._window = api, None
+        self._api, self._window, self._chat = api, None, None
 
     def platforms(self) -> dict:
         return {
@@ -483,7 +492,30 @@ class Bridge:
         return self._api.save(body)
 
     def start(self) -> dict:
-        return self._api.start()
+        r = self._api.start()
+        if r.get("ok"):
+            self._open_chat()
+        return r
+
+    def open_chat(self) -> dict:
+        if self._api.local_chat() is None:
+            return {"ok": False, "error": "Chat here is for the This computer option; your chat is in your chat app."}
+        self._open_chat()
+        return {"ok": True}
+
+    def _open_chat(self, webview=None) -> None:
+        """The chat, in a desktop window of its own, loaded from a string like this one. One window: a second call brings it to the front."""
+        here = self._api.local_chat()
+        if here is None:
+            return
+        if self._chat is not None:
+            self._chat.show()
+            return
+        if webview is None:
+            import webview
+        self._chat = webview.create_window("Kiln", html=page("chat.html"), js_api=chatwin.ChatBridge(self, *here), width=1080, height=780,
+                                           min_size=(560, 420), background_color="#0B191B", text_select=True)  # fmt: skip
+        self._chat.events.closed += lambda: setattr(self, "_chat", None)
 
     def stop(self) -> dict:
         return self._api.stop()
@@ -493,8 +525,10 @@ class Bridge:
 
     def update(self) -> dict:
         r = self._api.update()
-        if r.get("closing") and self._window:
-            self._window.destroy()
+        if r.get("closing"):  # Windows: the install waits for this process, which ends once every window is closed
+            for w in (self._chat, self._window):
+                if w:
+                    w.destroy()
         return r
 
     def relaunch(self) -> dict:
@@ -507,7 +541,7 @@ class Bridge:
         return got[0] if got else None
 
 
-def page() -> str:
+def page(name: str = "index.html") -> str:
     """The page with its fonts inlined: a page loaded from a string can read no files, and nothing is fetched from the network."""
     from base64 import b64encode
     from importlib import resources
@@ -522,7 +556,7 @@ def page() -> str:
             ("Silkscreen", "silkscreen-400-latin.woff2", "400"),
         )  # fmt: skip
     )
-    return (ui / "index.html").read_text().replace("/*FONTS*/", faces)
+    return (ui / name).read_text().replace("/*FONTS*/", faces)
 
 
 def run(cfg_path: str) -> int:
@@ -532,13 +566,13 @@ def run(cfg_path: str) -> int:
         print("kiln setup needs pywebview: pip install pywebview")
         return 1
     api = Api(cfg_path)
-    if os.environ.pop(START_ENV, ""):  # reopened by an update while Kiln was running: start it again
-        api.start()
     bridge = Bridge(api)
+    # Kiln is the chat app when it uses the local chat: it starts and opens the chat. After an update it starts again if it was running.
+    again = os.environ.pop(START_ENV, "") or (api.cfg_path.exists() and api.local_chat() is not None)
     bridge._window = webview.create_window("Kiln setup", html=page(), js_api=bridge, width=1180, height=800, min_size=(960, 660),
                                            background_color="#0B191B")  # fmt: skip
     try:
-        webview.start(private_mode=True)  # http_server stays off: html= is loaded from a string
+        webview.start(bridge.start if again else None, private_mode=True)  # http_server stays off: html= is loaded from a string
     finally:
         api.stop()
     return 0
