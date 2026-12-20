@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.3.0 (2026-12-20)
 
 - **The Kiln app is the chat**: with This computer, starting Kiln opens the chat in a desktop window of its own, in the setup window's
   design (and opening the app starts Kiln). Nothing listens on a port any more: the app and `kiln serve` share the chat tables in
