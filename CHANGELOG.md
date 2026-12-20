@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.6.0 (2026-12-20)
 
 - **A shared team chat in the Kiln app** (PLAN_TEAM_CHAT.md C1, `chat_platform = "kiln"`): the hub's `kiln serve` keeps the team's
   threads in SQL (SQLite, or Postgres with `[kiln] db_url`), reads them as its chat platform, and serves them at `/c/` to each person's

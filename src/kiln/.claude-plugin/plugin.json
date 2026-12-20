@@ -1,6 +1,6 @@
 {
   "name": "kiln",
-  "version": "1.5.3",
+  "version": "1.6.0",
   "description": "Kiln's development skills for Claude Code: triage, plan, implement test-first, verify with evidence, debug to the root cause, rework review findings, and stop for a person on payment, infra and API changes.",
   "author": { "name": "Ruchir Adnaik", "url": "https://github.com/ruchiradnaik" },
   "homepage": "https://kiln.ruchiradnaik.dev",
