@@ -359,13 +359,14 @@ class Api:
     def update(self, _=None) -> dict:
         """Install the latest release. Here it runs as the `update` job (its output in the console), then the page asks for `relaunch`.
         On Windows it installs after this window closes, then reopens the Kiln app."""
-        tag, uv_path = updates.latest(), updates.uv(self.which)
-        if why := updates.why_not(tag, uv_path):
+        tag = updates.latest()
+        if why := updates.why_not(tag):
             return {"ok": False, "error": why}
-        argv = updates.install_argv(tag, uv_path)
+        argv = updates.install_argv(tag)
         if updates.WINDOWS:
             self.stop()
-            updates.after_exit(argv, [str(Path(sys.argv[0]).with_name("kiln-app.exe"))])
+            app = Path(os.environ.get("LOCALAPPDATA", "")) / "Kiln" / "Kiln.exe"  # the desktop app, else the older launcher
+            updates.after_exit(argv, [str(app if app.exists() else Path(sys.argv[0]).with_name("kiln-app.exe"))])
             return {"ok": True, "closing": True}
         return self._start("update", argv)
 

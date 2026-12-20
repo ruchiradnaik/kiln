@@ -8,7 +8,7 @@ a real app bundle fixes it.
 Henchly already ships a Tauri app that does this (`grok-bot-opensource/apps/desktop`): a small Rust shell, the UI as static files,
 and the engine as a sidecar process. Kiln does the same.
 
-Status: decided 2026-12-20. D1 built 2026-12-20 (desktop/), not shipped yet; D2 and D3 not built.
+Status: decided 2026-12-20. D1 and D2 built 2026-12-20 (desktop/, .github/workflows/desktop.yml), not released yet; D3 not built.
 
 ## Shape
 

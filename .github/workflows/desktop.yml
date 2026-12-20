@@ -1,0 +1,59 @@
+name: Desktop
+
+# Builds the Kiln desktop app (desktop/, PLAN_DESKTOP_APP.md) for macOS (Apple silicon and Intel), Windows and Linux. On a release-*
+# branch it only builds, so a broken app is caught before the release; when a release is published it attaches the apps to it under
+# fixed names, which install.sh and install.ps1 download. Unsigned (DA-Q2): the installers download with curl / PowerShell, which do
+# not quarantine the app.
+on:
+  push:
+    branches: ["release-*"]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write # attach the apps to the release
+
+jobs:
+  build:
+    name: app (${{ matrix.asset }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, target: aarch64-apple-darwin, bundles: app, asset: Kiln-macos-arm64.app.tar.gz }
+          - { os: macos-latest, target: x86_64-apple-darwin, bundles: app, asset: Kiln-macos-x64.app.tar.gz }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, bundles: nsis, asset: Kiln-windows-x64-setup.exe }
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, bundles: appimage, asset: Kiln-linux-x64.AppImage }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with: { python-version: "3.13" }
+      - run: pip install -e .  # desktop/build_ui.py writes the pages from the kiln package
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - run: rustup target add ${{ matrix.target }}
+      - run: npm ci
+        working-directory: desktop
+      - name: build
+        shell: bash
+        working-directory: desktop
+        run: |
+          V=$(python -c 'import tomllib; print(tomllib.load(open("../pyproject.toml", "rb"))["project"]["version"])')
+          npx tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --config "{\"version\": \"$V\"}"
+      - name: package
+        shell: bash
+        run: |
+          B=desktop/src-tauri/target/${{ matrix.target }}/release/bundle
+          case "${{ matrix.bundles }}" in
+            app) tar -C "$B/macos" -czf "${{ matrix.asset }}" Kiln.app ;;
+            nsis) cp "$B"/nsis/*-setup.exe "${{ matrix.asset }}" ;;
+            appimage) cp "$B"/appimage/*.AppImage "${{ matrix.asset }}" ;;
+          esac
+          ls -la "${{ matrix.asset }}"
+      - if: github.event_name == 'release'
+        shell: bash
+        run: gh release upload "${{ github.event.release.tag_name }}" "${{ matrix.asset }}" --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}

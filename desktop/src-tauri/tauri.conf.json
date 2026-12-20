@@ -3,7 +3,7 @@
   "productName": "Kiln",
   "version": "1.4.0",
   "identifier": "io.github.ruchiradnaik.kiln",
-  "build": { "frontendDist": "../ui", "beforeBuildCommand": "python3 build_ui.py", "beforeDevCommand": "python3 build_ui.py" },
+  "build": { "frontendDist": "../ui", "beforeBuildCommand": "python build_ui.py", "beforeDevCommand": "python build_ui.py" },
   "app": {
     "withGlobalTauri": true,
     "windows": [],

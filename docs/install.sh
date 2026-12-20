@@ -17,6 +17,7 @@ set -eu
 KILN_REF="${KILN_REF:-v1.4.0}"
 KILN_SOURCE="${KILN_SOURCE:-git+https://github.com/ruchiradnaik/kiln@${KILN_REF}}"
 SITE="https://kiln.ruchiradnaik.dev"
+RELEASES="https://github.com/ruchiradnaik/kiln/releases/download"
 
 say() { printf '\033[32m==>\033[0m %s\n' "$*"; }
 note() { printf '    %s\n' "$*"; }
@@ -60,9 +61,20 @@ if [ "${KILN_NO_APP:-}" != 1 ]; then
 	if [ "$os" = Darwin ]; then
 		say "Adding Kiln to ~/Applications"
 		APP="$HOME/Applications/Kiln.app"
-		rm -rf "$APP"
-		mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-		cat >"$APP/Contents/Info.plist" <<EOF
+		# The desktop app (desktop/, built for each release). curl does not quarantine what it downloads, so macOS opens it unsigned.
+		case "$(uname -m)" in arm64) ARCH=arm64 ;; *) ARCH=x64 ;; esac
+		TMP=$(mktemp -d)
+		if curl -fsSL "$RELEASES/$KILN_REF/Kiln-macos-$ARCH.app.tar.gz" -o "$TMP/app.tgz" 2>/dev/null &&
+			tar -xzf "$TMP/app.tgz" -C "$TMP" && [ -d "$TMP/Kiln.app" ]; then
+			rm -rf "$APP"
+			mkdir -p "$HOME/Applications"
+			mv "$TMP/Kiln.app" "$APP"
+			note "The Kiln desktop app, $KILN_REF."
+		else
+			note "(no desktop app for $KILN_REF yet: adding the simple launcher, which opens the same windows)"
+			rm -rf "$APP"
+			mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+			cat >"$APP/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -78,15 +90,17 @@ if [ "${KILN_NO_APP:-}" != 1 ]; then
  <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 EOF
-		# An app opened from Finder gets a bare PATH. An interactive login shell reads both the profile and the rc file (nvm, where
-		# npm puts claude and codex, and OrbStack usually add themselves to the rc file), so the wizard finds what a terminal finds.
-		cat >"$APP/Contents/MacOS/Kiln" <<EOF
+			# An app opened from Finder gets a bare PATH. An interactive login shell reads both the profile and the rc file (nvm, where
+			# npm puts claude and codex, and OrbStack usually add themselves to the rc file), so the wizard finds what a terminal finds.
+			cat >"$APP/Contents/MacOS/Kiln" <<EOF
 #!/bin/sh
 exec "\${SHELL:-/bin/zsh}" -ilc 'exec "$KILN" setup' </dev/null
 EOF
-		chmod +x "$APP/Contents/MacOS/Kiln"
-		curl -fsSL "$SITE/assets/kiln.icns" -o "$APP/Contents/Resources/kiln.icns" 2>/dev/null || note "(no app icon: could not fetch it; the app still works)"
-		touch "$APP"
+			chmod +x "$APP/Contents/MacOS/Kiln"
+			curl -fsSL "$SITE/assets/kiln.icns" -o "$APP/Contents/Resources/kiln.icns" 2>/dev/null || note "(no app icon: could not fetch it; the app still works)"
+			touch "$APP"
+		fi
+		rm -rf "$TMP"
 		note "Open Kiln from Launchpad, Spotlight or ~/Applications."
 	else
 		say "Adding a Kiln desktop entry"
@@ -94,8 +108,16 @@ EOF
 		mkdir -p "$DIR/applications" "$DIR/icons/hicolor/512x512/apps"
 		curl -fsSL "$SITE/assets/kiln-512.png" -o "$DIR/icons/hicolor/512x512/apps/kiln.png" 2>/dev/null || true
 		mkdir -p "$DIR/kiln"
+		if curl -fsSL "$RELEASES/$KILN_REF/Kiln-linux-x64.AppImage" -o "$DIR/kiln/Kiln.AppImage.new" 2>/dev/null; then
+			mv "$DIR/kiln/Kiln.AppImage.new" "$DIR/kiln/Kiln.AppImage"
+			chmod +x "$DIR/kiln/Kiln.AppImage"
+			note "The Kiln desktop app, $KILN_REF."
+		else
+			rm -f "$DIR/kiln/Kiln.AppImage.new"
+		fi
 		cat >"$DIR/kiln/launch" <<EOF
 #!/bin/sh
+[ -x "$DIR/kiln/Kiln.AppImage" ] && exec "$DIR/kiln/Kiln.AppImage"
 exec "\${SHELL:-/bin/sh}" -ilc 'exec "$KILN" setup' </dev/null
 EOF
 		chmod +x "$DIR/kiln/launch"

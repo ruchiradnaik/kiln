@@ -47,7 +47,18 @@ if (($env:Path -split ';') -notcontains $Bin) {
     Note "Added $Bin to your PATH. New terminals will find kiln; this one already does."
 }
 
+$Desktop = $null
 if ($env:KILN_NO_APP -ne '1') {
+    # The desktop app (desktop/, built for each release): a per-user installer, run silently. It adds its own Start menu entry.
+    $Setup = Join-Path $env:TEMP 'Kiln-setup.exe'
+    try {
+        Invoke-WebRequest "https://github.com/ruchiradnaik/kiln/releases/download/$KilnRef/Kiln-windows-x64-setup.exe" -OutFile $Setup -UseBasicParsing
+        $p = Start-Process -FilePath $Setup -ArgumentList '/S' -Wait -PassThru
+        $Exe = Join-Path $env:LOCALAPPDATA 'Kiln\Kiln.exe'
+        if ($p.ExitCode -eq 0 -and (Test-Path $Exe)) { $Desktop = $Exe; Note "The Kiln desktop app, $KilnRef." }
+    } catch { Note "(no desktop app for $KilnRef yet: adding the simple Start menu entry, which opens the same windows)" }
+}
+if ($env:KILN_NO_APP -ne '1' -and -not $Desktop) {
     Say "Adding Kiln to the Start menu"
     $Dir = Join-Path $env:LOCALAPPDATA 'Kiln'
     New-Item -ItemType Directory -Force -Path $Dir | Out-Null
@@ -69,7 +80,8 @@ Say "Kiln is installed. Your settings live in $env:USERPROFILE\.kiln\kiln.toml o
 Note "Kiln runs its agents in Docker Desktop (WSL 2 backend); the setup wizard checks for it."
 if ($env:KILN_NO_SETUP -ne '1') {
     Say "Opening the setup wizard"
-    if (Test-Path $KilnApp) { Start-Process -FilePath $KilnApp } else { Start-Process -FilePath $Kiln -ArgumentList 'setup' }
+    if ($Desktop) { Start-Process -FilePath $Desktop }
+    elseif (Test-Path $KilnApp) { Start-Process -FilePath $KilnApp } else { Start-Process -FilePath $Kiln -ArgumentList 'setup' }
 } else {
     Note "Run 'kiln setup' to open the setup wizard."
 }
