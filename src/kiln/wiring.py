@@ -3,13 +3,14 @@ this is the only place that knows all of them."""
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import sys
 import threading
 import time
 from pathlib import Path
 
-from . import config, engine, github, inbound, logwatch, persona, platforms, schedule, tunnel, updates, vcs
+from . import config, engine, github, hub, inbound, logwatch, persona, platforms, schedule, tunnel, updates, vcs
 from . import twins as twinmod
 from .actors import FACTORY
 from .audit import AuditLog
@@ -173,15 +174,25 @@ def serve(cfg_path: str, poll_s: int = 60) -> int:
     cfg, service, platform, pipeline_for, store = build(cfg_path)
     notice = updates.Notice(cfg.state_dir / "update.json")
 
+    team = hub.team(cfg, service.audit) if platform.name == "kiln" else None
+
     def handle(m):
+        if team is not None:  # people the operator invited with --trigger may start work, as if listed in triggerers
+            service.cfg = dataclasses.replace(cfg, triggerers=(*cfg.triggerers, *team.triggerers()))
         service.handle(m)
         update_notice(platform, notice, m)
 
-    if platform.name == "local":  # nothing listens: read the person's messages from the chat tables the Kiln app writes
+    if platform.name in ("local", "kiln"):  # read people's messages from the chat tables the Kiln app (or the hub's API) writes
         platform.adapter.refile(
-            lambda th: getattr(service._load(f"local:local:{th}"), "repo", "")
+            lambda th: getattr(service._load(f"{platform.name}:{platform.name}:{th}"), "repo", "")
         )  # threads from before projects
         pool = inbound.LoudPool(max_workers=1)
+        if team is not None:
+            hub.operator_token(cfg, team)  # the operator's own Kiln app talks to this hub like everyone else's
+            server = hub.serve(team, platform.port, platform.host)
+            threading.Thread(target=server.serve_forever, daemon=True, name="hub").start()
+            tunnel.start()
+            print(f"kiln: team chat hub on {platform.host}:{server.server_address[1]}/c/", flush=True)
     else:
         server = inbound.serve(platform, handle)
         pool = server.pool
@@ -203,13 +214,14 @@ def serve(cfg_path: str, poll_s: int = 60) -> int:
 
     pool.submit(recover, store, pipeline_for)  # first, before any new work
     threading.Thread(target=loop, daemon=True).start()
-    if platform.name != "local":
+    if platform.name not in ("local", "kiln"):
         print(
             f"kiln: {platform.name} listening on {server.server_address[0]}:{server.server_address[1]}{platform.path}", flush=True
         )
         server.serve_forever()
         return 0
-    print("kiln: chat in the Kiln app (This computer)", flush=True)
+    if team is None:
+        print("kiln: chat in the Kiln app (This computer)", flush=True)
     pool.submit(update_notice, platform, notice)
     while True:
         poll_local(platform.adapter, pool, handle)

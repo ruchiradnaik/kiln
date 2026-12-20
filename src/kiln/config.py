@@ -140,8 +140,8 @@ def load(path: str | Path) -> Config:
         raw = tomllib.loads(p.read_text())
     except (OSError, tomllib.TOMLDecodeError) as exc:
         raise ConfigError(f"{p}: {exc}") from None
-    if raw.get("chat_platform", "gchat") not in ("gchat", "slack", "teams", "local"):
-        raise ConfigError("chat_platform must be gchat, slack, teams or local")
+    if raw.get("chat_platform", "gchat") not in ("gchat", "slack", "teams", "local", "kiln"):
+        raise ConfigError("chat_platform must be gchat, slack, teams, local or kiln")
     if raw.get("auto_merge"):
         raise ConfigError("auto_merge is never allowed: a human merges every PR")
     if "repo" not in raw and not raw.get("repos"):

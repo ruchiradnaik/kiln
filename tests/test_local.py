@@ -63,7 +63,11 @@ def test_the_chat_window_can_chat_and_update_and_nothing_else(tmp_path):
     assert {m for m in dir(b) if not m.startswith("_")} == {
         "me", "projects", "attach", "threads", "messages", "since", "send", "open_url", "notify", "settings", "update", "update_check",
         "update_job", "relaunch",
+        # a team's groups and people (hub.py); solo they only say so
+        "groups", "people", "sections", "save_sections", "create_group", "add_member", "remove_member", "repo_access", "invite_repos",
+        "invite",
     }  # fmt: skip
+    assert not b.groups()["ok"] and not b.invite_repos("g", "x")["ok"]
     assert b.send("1", "fix it") == {"ok": True} and chat.messages("1")[0] | {"at": 0} == {
         "seq": 1, "thread": "1", "author": "me@x.io", "kind": "text", "text": "@kiln fix it", "at": 0,
     }  # fmt: skip
@@ -194,7 +198,7 @@ def test_threads_are_filed_under_projects_and_files_are_attached_to_them(tmp_pat
     assert b.attach("../x", [str(pick)])["ok"] is False
 
 
-def test_an_older_chat_db_gains_the_project_column(tmp_path):
+def test_an_older_chat_db_gains_the_project_and_group_columns(tmp_path):
     import sqlite3
 
     (tmp_path / "s").mkdir()
@@ -204,7 +208,7 @@ def test_an_older_chat_db_gains_the_project_column(tmp_path):
     con.commit()
     con.close()
     chat = local.store(tmp_path / "s")
-    assert chat.threads()[0] == {"id": "old", "title": "hi", "last": 1.0, "project": ""}
+    assert chat.threads()[0] == {"id": "old", "title": "hi", "last": 1.0, "project": "", "group": ""}
 
 
 def test_the_sandbox_mounts_a_threads_attachments_read_only(tmp_path):

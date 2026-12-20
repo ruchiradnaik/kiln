@@ -24,10 +24,12 @@ NOTICE = re.compile(r"^Kiln v\d+\.\d+\.\d+ is out")
 
 def person(cfg) -> str:
     """Who chats on this machine: `[local] user`, else the first of `triggerers`."""
-    who = cfg.chat.get("user") if cfg.chat_platform == "local" else ""
+    who = cfg.chat.get("user") if cfg.chat_platform in ("local", "kiln") else ""
     who = who or next(iter(cfg.triggerers), "")
     if not who:
-        raise ConfigError("[local] user (or a first entry in triggerers) names the person who chats on this machine")
+        raise ConfigError(
+            f"[{cfg.chat_platform}] user (or a first entry in triggerers) names the person who chats on this machine"
+        )
     return who
 
 
@@ -57,9 +59,9 @@ def addressed(text: str) -> str:
     return text if re.match(r"^\s*<?@(kiln|factory)\b", text, re.I) else f"@kiln {text}"
 
 
-def message(row: dict) -> Message:
+def message(row: dict, platform: str = CHANNEL) -> Message:
     bot = row["author"] == KILN
-    return Message("local", CHANNEL, row["thread"], "factory" if bot else row["author"], row["text"], bot)
+    return Message(platform, platform, row["thread"], "factory" if bot else row["author"], row["text"], bot)
 
 
 class LocalAdapter:
@@ -94,7 +96,7 @@ class LocalAdapter:
         self.chat.post(thread, KILN, text, "step")
 
     def history(self, channel: str, thread: str) -> list[Message]:
-        return [message(r) for r in self.chat.messages(thread) if r["kind"] != "step"]
+        return [message(r, self.platform) for r in self.chat.messages(thread) if r["kind"] != "step"]
 
     def record(self, m: Message) -> None:  # the app already wrote the person's message
         pass
@@ -105,4 +107,4 @@ class LocalAdapter:
         rows = self.chat.since(self.chat.cursor("serve"))
         if rows:
             self.chat.cursor("serve", rows[-1]["seq"])
-        return [message(r) for r in rows if r["author"] != KILN]
+        return [message(r, self.platform) for r in rows if r["author"] != KILN]

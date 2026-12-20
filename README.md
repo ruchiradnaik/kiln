@@ -61,6 +61,7 @@ under its name before v1.
 | `pipeline.py` | Orchestrator: runs the stages (clarify, spec, decompose, plan, build, review), audits each one |
 | `service.py`, `repos.py` | The conversation: plain words go straight to Claude Code (one worktree per conversation, a PR through the same gate and review on ask); `build` requests, which repo, the twin's discussion and the person's `go`, answers that resume a task |
 | `inbound.py`, `platforms.py` | The one inbound server and the platform picked by `chat_platform` |
+| `local.py`, `hub.py`, `team.py`, `chatwin.py` | The Kiln app as the chat: This computer (`local`), or a shared hub (`kiln`) with its `/c/` API, invites, groups, people and repository invitations |
 | `gchat.py`, `slack.py`, `teams.py` | The three chat connectors: verified inbound requests, thread-true posts, thread log |
 | `github.py` | The draft-PR publisher (`gh`) and the watcher: CI, human pushes, merge and close |
 | `schedule.py`, `release.py`, `diagnose.py`, `bench.py` | Scheduled upkeep and the weekly retro, release notes, the audit timeline of a task, the triage bench |

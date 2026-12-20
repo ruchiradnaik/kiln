@@ -232,6 +232,12 @@ input.err,textarea.err{border-color:var(--red);box-shadow:0 0 0 3px rgba(255,59,
     <button class="btn" id="b-build" onclick="run('build_sandbox')"><svg class="i"><use href="#i-plus"/></svg>Build sandbox image</button>
    </div>
    <pre class="log" id="log-sandbox"></pre>
+   <details style="margin-top:22px"><summary><svg class="i"><use href="#i-chev"/></svg>Join a team</summary><div class="inner">
+    <p class="hint" style="margin:0 0 10px">Someone runs a Kiln hub for your team and gave you a code. Kiln reads who you are on GitHub from <code style="font:12px var(--mono);color:var(--mint-soft)">gh</code> on this machine, so sign GitHub in first.</p>
+    <label class="label" for="hub-url">The hub's address</label><input id="hub-url" spellcheck="false" placeholder="https://kiln.example.com">
+    <label class="label" for="hub-code">Invite code</label>
+    <div class="field-row"><input id="hub-code" autocomplete="off" spellcheck="false" placeholder="One use, valid a day" style="flex:1"><button class="btn mint" onclick="joinTeam()">Join</button></div>
+   </div></details>
   </section>
 
   <!-- 2 sign in -->
@@ -393,6 +399,8 @@ function summary(){const m=missing();
  $('summary').innerHTML=rows.map(([k,v])=>`<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}
 
 async function run(fn,arg){const r=await (arg===undefined?api[fn]():api[fn](arg));toast(r.ok,r.ok?'':r.error);refresh()}
+async function joinTeam(){const r=await api.join_team($('hub-url').value.trim(),$('hub-code').value.trim());$('hub-code').value='';
+ toast(r.ok,r.ok?`Joined as ${r.login}. The team chat opens in its own window.`:r.error)}
 async function sendCode(){const r=await api.send_code($('code').value);$('code').value='';toast(r.ok,r.ok?'Code sent.':r.error)}
 async function pasteToken(){const r=await api.paste_token($('tok').value);$('tok').value='';toast(r.ok,r.ok?'Token saved on this machine.':r.error);recheck()}
 async function save(){$('b-save').disabled=true;const r=await api.save(body());
