@@ -495,7 +495,21 @@ class Bridge:
         r = self._api.start()
         if r.get("ok"):
             self._open_chat()
+            if self._chat is not None and self._window:  # the chat is the app now; setup stays one click away, as Settings
+                self._window.hide()
         return r
+
+    def settings(self) -> dict:
+        if self._window:
+            self._window.show()
+        return {"ok": True}
+
+    def _closing_settings(self) -> bool:
+        """Closing setup while the chat is open only hides it: Kiln keeps running, and Settings in the chat brings it back."""
+        if self._chat is not None and self._window:
+            self._window.hide()
+            return False
+        return True
 
     def open_chat(self) -> dict:
         if self._api.local_chat() is None:
@@ -515,7 +529,13 @@ class Bridge:
             import webview
         self._chat = webview.create_window("Kiln", html=page("chat.html"), js_api=chatwin.ChatBridge(self, *here), width=1080, height=780,
                                            min_size=(560, 420), background_color="#0B191B", text_select=True)  # fmt: skip
-        self._chat.events.closed += lambda: setattr(self, "_chat", None)
+        self._chat.events.closed += self._chat_closed
+
+    def _chat_closed(self) -> None:
+        """Closing the chat quits Kiln, setup window included: the chat is the app."""
+        self._chat = None
+        if self._window:
+            self._window.destroy()
 
     def stop(self) -> dict:
         return self._api.stop()
@@ -567,10 +587,13 @@ def run(cfg_path: str) -> int:
         return 1
     api = Api(cfg_path)
     bridge = Bridge(api)
-    # Kiln is the chat app when it uses the local chat: it starts and opens the chat. After an update it starts again if it was running.
-    again = os.environ.pop(START_ENV, "") or (api.cfg_path.exists() and api.local_chat() is not None)
-    bridge._window = webview.create_window("Kiln setup", html=page(), js_api=bridge, width=1180, height=800, min_size=(960, 660),
-                                           background_color="#0B191B")  # fmt: skip
+    # Set up with This computer, Kiln is the chat app: it starts Kiln and opens the chat, and setup waits hidden as Settings.
+    # After an update it starts again if it was running.
+    chat_first = api.cfg_path.exists() and api.local_chat() is not None
+    again = os.environ.pop(START_ENV, "") or chat_first
+    bridge._window = webview.create_window("Kiln settings" if chat_first else "Kiln setup", html=page(), js_api=bridge, width=1180,
+                                           height=800, min_size=(960, 660), background_color="#0B191B", hidden=chat_first)  # fmt: skip
+    bridge._window.events.closing += bridge._closing_settings
     try:
         webview.start(bridge.start if again else None, private_mode=True)  # http_server stays off: html= is loaded from a string
     finally:

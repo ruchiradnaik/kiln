@@ -57,6 +57,9 @@ class ChatBridge:
     def notify(self, title: str, body: str) -> dict:
         return {"ok": self._notify(str(title), str(body))}
 
+    def settings(self) -> dict:
+        return self._bridge.settings()
+
     def update(self) -> dict:
         return self._bridge.update()
 

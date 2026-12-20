@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.0 (2026-12-20)
+
+- **Replies show Kiln working**: the Kiln app shows each step Claude Code takes as it takes it ("Reading app/orders.py",
+  "Running pytest -q"), then the answer, formatted (headings, lists, code), with the steps folded above it.
+- **The chat is the app**: once set up with This computer, opening Kiln opens the chat; setup is *Settings* in the chat window.
+  Closing Settings keeps Kiln running; closing the chat quits Kiln.
+- **The installer lets go of the terminal**: on macOS and Linux it opens the Kiln app on its own and exits.
+
 ## 1.3.0 (2026-12-20)
 
 - **The Kiln app is the chat**: with This computer, starting Kiln opens the chat in a desktop window of its own, in the setup window's

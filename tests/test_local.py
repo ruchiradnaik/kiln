@@ -61,7 +61,7 @@ def test_the_chat_window_can_chat_and_update_and_nothing_else(tmp_path):
     chat, opened, notes = local.store(tmp_path), [], []
     b = chatwin.ChatBridge(None, chat, "me@x.io", notify=lambda t, x: notes.append((t, x)) or True, open_url=opened.append)
     assert {m for m in dir(b) if not m.startswith("_")} == {
-        "me", "threads", "messages", "since", "send", "open_url", "notify", "update", "update_job", "relaunch",
+        "me", "threads", "messages", "since", "send", "open_url", "notify", "settings", "update", "update_job", "relaunch",
     }  # fmt: skip
     assert b.send("1", "fix it") == {"ok": True} and chat.messages("1")[0] | {"at": 0} == {
         "seq": 1, "thread": "1", "author": "me@x.io", "kind": "text", "text": "@kiln fix it", "at": 0,
@@ -87,10 +87,17 @@ def test_desktop_notifications_pass_the_text_as_arguments():
 
 class FakeWin:
     def __init__(self, **kw):
-        self.kw, self.shown, self.events = kw, 0, type("E", (), {"closed": Hook()})()
+        self.kw, self.shown, self.hidden, self.destroyed = kw, 0, 0, 0
+        self.events = type("E", (), {"closed": Hook(), "closing": Hook()})()
 
     def show(self):
         self.shown += 1
+
+    def hide(self):
+        self.hidden += 1
+
+    def destroy(self):
+        self.destroyed += 1
 
 
 class Hook(list):
@@ -116,3 +123,55 @@ def test_the_kiln_app_opens_the_chat_in_a_window_of_its_own(tmp_path):
     made[0].events.closed[0]()
     assert b._chat is None
     assert "http://127.0.0.1" not in made[0].kw["html"] and "https://fonts" not in made[0].kw["html"]
+
+
+def test_once_set_up_the_chat_is_the_app_and_setup_is_settings(tmp_path, monkeypatch):
+    a = api(tmp_path)
+    assert a.save({"answers": ANS(tmp_path, platform="local", chat={"port": "8080"})})["ok"]
+    made = []
+    wv = type("W", (), {"create_window": staticmethod(lambda title, **kw: made.append(FakeWin(title=title, **kw)) or made[-1])})
+    b = desktop.Bridge(a)
+    b._window = setup = FakeWin()
+    monkeypatch.setattr(b, "_open_chat", lambda: desktop.Bridge._open_chat(b, wv))  # a fake web view
+    assert b.start()["ok"] and len(made) == 1 and setup.hidden == 1  # Start opens the chat and puts setup away
+    assert b._closing_settings() is False and setup.hidden == 2  # closing setup only hides it while the chat is open
+    assert b.settings() == {"ok": True} and setup.shown == 1  # Settings in the chat brings it back
+    made[0].events.closed[0]()  # closing the chat quits Kiln
+    assert b._chat is None and setup.destroyed == 1 and b._closing_settings() is True
+
+
+def test_claude_codes_steps_stream_into_the_chat_as_they_happen(tmp_path):
+    from kiln.sandbox import runner
+
+    assert "stream-json" in runner.claude_command("hi", ["Read"], 1.0, stream=True)
+    assert runner.describe({"name": "Read", "input": {"file_path": "/workspace/app/orders.py"}}) == "Reading app/orders.py"
+    assert runner.describe({"name": "Bash", "input": {"command": "pytest -q"}}) == "Running pytest -q"
+    events = [
+        '{"type":"system","subtype":"init"}',
+        '{"type":"assistant","message":{"content":[{"type":"text","text":"Let me look."},'
+        '{"type":"tool_use","name":"Grep","input":{"pattern":"divide"}}]}}',
+        "not json",
+        '{"type":"result","result":"Found it.","session_id":"s1","total_cost_usd":0.01}',
+    ]
+    steps = []
+    assert runner.stream_events(events, steps.append)["result"] == "Found it." and steps == ["Searching for divide"]
+    assert runner.stream_events(events, lambda s: 1 / 0)["session_id"] == "s1"  # a broken progress line never loses the answer
+
+    class Proc:
+        def __init__(self, *a, **kw):
+            self.stdout, self.stderr, self.returncode = iter(events), type("E", (), {"read": lambda self: ""})(), 0
+
+        def wait(self):
+            return 0
+
+        def kill(self):
+            pass
+
+    r = runner.SandboxRunner("chat", popen=Proc)
+    done = r._stream(["docker", "run"], 30, steps.append)
+    assert done.returncode == 0 and runner.parse_result(done) == "Found it."
+    chat = local.store(tmp_path)
+    ad = local.LocalAdapter(chat)
+    ad.step("local", "1", "Reading app/orders.py")
+    ad.post("local", "1", "Done.")
+    assert [m["kind"] for m in chat.messages("1")] == ["step", "text"] and [m.text for m in ad.history("local", "1")] == ["Done."]

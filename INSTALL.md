@@ -63,7 +63,7 @@ terminal, and no credential is typed into a browser page of ours:
    work, the window has a masked paste box as a fallback.
 3. **People and repositories:** who may start work, which repos Kiln knows, a log file per repo to watch (self-healing), whether Codex
    reviews, your twin, a weekly retro.
-4. **Chat:** pick This computer (no chat app: the Kiln app is the chat, in a window of its own that opens when Kiln starts), Google Chat, Slack or Teams. The window shows the steps for that platform next to the fields; secret fields are masked. Secrets (webhook URL, signing
+4. **Chat:** pick This computer (no chat app: the Kiln app is the chat; after setup, opening Kiln opens the chat, and *Settings* in it brings these screens back), Google Chat, Slack or Teams. The window shows the steps for that platform next to the fields; secret fields are masked. Secrets (webhook URL, signing
    secret, bot token, app password) go to the same 0600 file, never into `kiln.toml`.
 5. **Save and start:** Save stays disabled while anything required is missing, and lists what. It writes `kiln.toml` (an existing file
    is kept as `kiln.toml.bak`, and settings the window does not show are kept) and starts Kiln. Closing the window stops Kiln; to keep it running
