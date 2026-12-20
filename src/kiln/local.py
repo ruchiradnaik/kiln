@@ -48,6 +48,7 @@ def message(row: dict) -> Message:
 
 class LocalAdapter:
     platform = "local"
+    max_text = 20_000  # the app shows a long answer whole; Slack's limit does not apply here
 
     def __init__(self, chat: SqlChat):
         self.chat = chat
@@ -55,11 +56,15 @@ class LocalAdapter:
     def post(self, channel: str, thread: str, text: str) -> None:
         self.chat.post(thread, KILN, text, "notice" if NOTICE.match(text) else "text")
 
-    def record(self, m: Message) -> None:  # the app already wrote the person's message
-        pass
+    def step(self, channel: str, thread: str, text: str) -> None:
+        """One step Claude Code is taking ("Reading app/orders.py"), shown live under the person's message."""
+        self.chat.post(thread, KILN, text, "step")
 
     def history(self, channel: str, thread: str) -> list[Message]:
-        return [message(r) for r in self.chat.messages(thread)]
+        return [message(r) for r in self.chat.messages(thread) if r["kind"] != "step"]
+
+    def record(self, m: Message) -> None:  # the app already wrote the person's message
+        pass
 
     def unhandled(self) -> list[Message]:
         """The person's messages `kiln serve` has not handled yet, oldest first. Each is marked handled as it is returned, so a restart

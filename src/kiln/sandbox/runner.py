@@ -19,6 +19,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -210,9 +211,13 @@ def run_argv(
     )
 
 
-def claude_command(prompt: str, allowed_tools, max_cost_usd: float, model: str | None = None, resume: str = "") -> list[str]:
+def claude_command(
+    prompt: str, allowed_tools, max_cost_usd: float, model: str | None = None, resume: str = "", stream: bool = False
+) -> list[str]:
+    """`stream`: one JSON event per line as Claude Code works (stream-json needs --verbose), so the chat can show each step live."""
+    fmt = ["--output-format", "stream-json", "--verbose"] if stream else ["--output-format", "json"]
     return [
-        "claude", "-p", *(["--resume", resume] if resume else []), "--output-format", "json", "--allowed-tools", ",".join(allowed_tools),
+        "claude", "-p", *(["--resume", resume] if resume else []), *fmt, "--allowed-tools", ",".join(allowed_tools),
         "--permission-mode", "default", "--max-budget-usd", str(max_cost_usd), *(["--model", model] if model else []),
         "--", prompt,  # after `--`: a prompt that starts with a skill's `---` header is not an option
     ]  # fmt: skip
@@ -231,6 +236,44 @@ def codex_command(prompt: str, allowed_tools, max_cost_usd: float, model: str | 
         "--",  # the prompt starts with a skill's `---` front matter, which Codex would otherwise read as an option
         prompt,
     ]
+
+
+def describe(tool: dict) -> str:
+    """One line for a step Claude Code takes, as a person would say it: "Reading app/orders.py"."""
+    name, arg = str(tool.get("name", "")), tool.get("input") or {}
+    path = str(arg.get("file_path") or arg.get("path") or "").removeprefix("/workspace/").removeprefix("/workspace")
+    said = {
+        "Read": f"Reading {path}",
+        "Edit": f"Editing {path}",
+        "MultiEdit": f"Editing {path}",
+        "Write": f"Writing {path}",
+        "Grep": f"Searching for {str(arg.get('pattern', ''))[:60]}",
+        "Glob": f"Looking for {str(arg.get('pattern', ''))[:60]}",
+        "Bash": f"Running {str(arg.get('command', ''))[:80]}",
+        "Skill": f"Using the {arg.get('skill') or arg.get('name') or ''} skill",
+        "TodoWrite": "Updating its plan",
+    }
+    return said.get(name, name).strip()
+
+
+def stream_events(lines, on_step) -> dict | None:
+    """Read Claude Code's stream-json: each tool call goes to `on_step` as it happens; returns the final result event."""
+    result = None
+    for line in lines:
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue
+        if ev.get("type") == "assistant":
+            for part in (ev.get("message") or {}).get("content") or []:
+                if isinstance(part, dict) and part.get("type") == "tool_use" and (step := describe(part)):
+                    try:
+                        on_step(step)
+                    except Exception:  # noqa: BLE001 - a lost progress line must not lose the answer
+                        pass
+        elif ev.get("type") == "result":
+            result = ev
+    return result
 
 
 def _why(proc) -> str:
@@ -265,7 +308,7 @@ class SandboxRunner:
     """An AgentRunner whose Claude Code process runs in the sandbox. `role` is triage, plan, implement, review or rework."""
 
     def __init__(self, role: str, *, image: str = IMAGE, execute=subprocess.run, sleep=time.sleep, env=None, which=shutil.which,
-                 engine: containers.Engine | None = None, agent: str = "claude", model: str | None = None):  # fmt: skip
+                 engine: containers.Engine | None = None, agent: str = "claude", model: str | None = None, popen=subprocess.Popen):  # fmt: skip
         if role not in ROLES:
             raise SandboxError(f"unknown sandbox role {role!r}")
         if agent not in AGENTS:
@@ -273,7 +316,7 @@ class SandboxRunner:
         if agent != "claude" and role in WRITABLE:
             raise SandboxError(f"{agent} is only allowed for read-only roles, not {role}")  # shortcut: Claude Code writes code
         self.role, self.image, self.env, self.agent, self.model = role, image, os.environ if env is None else env, agent, model
-        self._exec, self._sleep, self._which, self._engine = execute, sleep, which, engine
+        self._exec, self._sleep, self._which, self._engine, self._popen = execute, sleep, which, engine, popen
         self.session_id = ""
         self.sessions: list[dict] = []  # one entry per finished call, read by pipeline._Audited for the audit log's cost
 
@@ -293,9 +336,11 @@ class SandboxRunner:
         except containers.ContainerError as exc:
             raise SandboxError(str(exc)) from None
 
-    def run(self, prompt, *, allowed_tools, timeout_s, max_cost_usd, cwd, sessions: Path | None = None, resume: str = ""):
+    def run(
+        self, prompt, *, allowed_tools, timeout_s, max_cost_usd, cwd, sessions: Path | None = None, resume: str = "", on_step=None
+    ):
         """`sessions`: a folder kept between runs (chat only) and `resume`: the session id to continue there. The id of the session
-        that ran is left in `self.session_id`."""
+        that ran is left in `self.session_id`. `on_step`: called with one line per tool call while Claude Code works (Claude only)."""
         workspace, home = Path(cwd).resolve(), Path.home().resolve()
         if not workspace.is_dir() or workspace == home or workspace in home.parents:
             raise SandboxError("the workspace must be the task worktree, not the home directory or a parent of it")
@@ -328,7 +373,7 @@ class SandboxRunner:
                 raise SandboxError(str(exc)) from None
             self._wait_for_proxy(proxy)
             cmd = (
-                claude_command(prompt, allowed_tools, max_cost_usd, self.model, resume if sessions else "")
+                claude_command(prompt, allowed_tools, max_cost_usd, self.model, resume if sessions else "", bool(on_step))
                 if self.agent == "claude"
                 else codex_command(prompt, allowed_tools, max_cost_usd, self.model)
             )
@@ -338,7 +383,11 @@ class SandboxRunner:
                 eng, box, net, self.role, workspace, self._proxy_ip(proxy, net), cred, cmd, self.image, auth_copy, sessions
             )
             try:
-                proc = self._exec(argv, capture_output=True, text=True, timeout=timeout_s, check=False, env=dict(self.env))
+                proc = (
+                    self._stream(argv, timeout_s, on_step)
+                    if on_step and self.agent == "claude"
+                    else self._exec(argv, capture_output=True, text=True, timeout=timeout_s, check=False, env=dict(self.env))
+                )
             except subprocess.TimeoutExpired:
                 raise SandboxError(f"timed out after {timeout_s}s") from None
             except OSError as exc:
@@ -362,6 +411,25 @@ class SandboxRunner:
                 except SandboxError:
                     pass
             self._report_blocked(blocked_log, before)
+
+    def _stream(self, argv, timeout_s, on_step) -> subprocess.CompletedProcess:
+        """Run the container and read its events as they come; returns what `subprocess.run` would, with the result event as stdout."""
+        proc = self._popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=dict(self.env))
+        err: list[str] = []
+        reader = threading.Thread(target=lambda: err.append(proc.stderr.read()), daemon=True)  # stderr must not fill and block
+        reader.start()
+        fired: list[bool] = []
+        timer = threading.Timer(timeout_s, lambda: (fired.append(True), proc.kill()))
+        timer.start()
+        try:
+            result = stream_events(proc.stdout, on_step)
+            proc.wait()
+        finally:
+            timer.cancel()
+        reader.join(5)
+        if fired:
+            raise subprocess.TimeoutExpired(argv, timeout_s)
+        return subprocess.CompletedProcess(argv, proc.returncode, json.dumps(result) if result else "", "".join(err))
 
     def _proxy_ip(self, proxy: str, net: str) -> str:
         fmt = '{{(index .NetworkSettings.Networks "%s").IPAddress}}' % net

@@ -115,7 +115,14 @@ fi
 
 say "Kiln is installed. Your settings live in ~/.kiln/kiln.toml once you save them."
 if [ "${KILN_NO_SETUP:-}" != 1 ]; then
-	say "Opening the setup wizard"
+	say "Opening Kiln"
+	# the app runs on its own, so this terminal is free (and can close) once the window is up
+	if [ "$os" = Darwin ] && [ -d "${APP:-}" ]; then
+		open "$APP" && exit 0
+	elif [ -x "${DIR:-}/kiln/launch" ] && command -v setsid >/dev/null 2>&1; then
+		setsid "$DIR/kiln/launch" >/dev/null 2>&1 </dev/null &
+		exit 0
+	fi
 	exec "$KILN" setup </dev/null
 fi
 note "Run 'kiln setup' to open the setup wizard."

@@ -58,7 +58,22 @@ same code path; joining a team later points the app at another hub. The local HT
    - Task cards show the stage, the draft PR link and the merge brief; F06 later adds live progress to them.
    - The release notice keeps its *Update now* button.
    - When the window is in the background, a mention of you or a question to you raises a macOS, Windows or Linux notification.
-6. **Exposure.** The hub needs one HTTPS address every teammate can reach: a Cloudflare tunnel (`tunnel.py`, already supported) or a
+6. **Groups, sections and people.** A *group* is one project: its repositories, its members and its threads. A *section* is a
+   folder of groups in the sidebar, like Slack's sections (each person orders their own; sections are not shared). Tables `groups`
+   (id, name, repos), `members` (group, login, github, role: owner or member) and `threads.group`.
+   - **Adding a person** to a group is an owner's act, from the group's *People* panel: pick someone who has joined the hub, or
+     invite a new person (item 4), and choose their role. They see the group's threads from then on, not before they joined.
+   - **Repository access comes with the group.** When an owner adds someone, Kiln shows the group's repositories with the access it
+     will ask GitHub for, and nothing goes to GitHub until the owner presses *Invite to repositories*. Kiln then sends, per repo,
+     `PUT /repos/{owner}/{repo}/collaborators/{github-login}` with `permission: push`, using the token of the hub's operator, who
+     must be an admin of the repo. GitHub sends the person an invitation they accept; the panel shows *Invited*, then *Has access*.
+     A repo where the operator is not an admin is listed as *Needs an admin*, with the link to send the invitation by hand.
+   - **Removing a person** from a group stops their chat at once. Their repository access is removed only when the owner also
+     ticks *Remove from repositories* (they may need it for other work), and only for repos Kiln invited them to.
+   - **Who they are on GitHub** is read from the person's own `gh` sign-in when they join (`gh api user` on their machine), not
+     typed by the owner, so an invitation cannot go to the wrong account by a typo. This is the chat to GitHub identity map (F25).
+   - Every add, invite and removal is an audit event with who did it.
+7. **Exposure.** The hub needs one HTTPS address every teammate can reach: a Cloudflare tunnel (`tunnel.py`, already supported) or a
    small VM behind a proxy. Plain HTTP is refused unless the address is loopback. Each token gets a rate limit (part of F27).
 
 ## Phases
@@ -73,7 +88,9 @@ Each phase ends in something a person can use, and each needs the one before it.
 
 ### C1. A shared hub
 - The chat tables and `/c/` API on the hub, `HubAdapter`, invites and `kiln team`, the app's *Join a team*.
-- Done when: two people on two laptops see each other's messages in one thread within a second, and Kiln answers either of them.
+- Groups, sections and people (item 6): the sidebar's sections and groups, a group's *People* panel, *Invite to repositories*.
+- Done when: two people on two laptops see each other's messages in one thread within a second, and Kiln answers either of them;
+  and an owner adds the second person to a group and that person gets GitHub's invitation to its repository.
 
 ### C2. Work from the team chat
 - A request in a thread becomes a job for the requester's worker on their own laptop (F22); the worker's progress and PR come back
@@ -109,3 +126,11 @@ human interventions, and we fall back to a solo twin plus self-healing from logs
 - TC-Q4. **The local chat page is retired once C0 lands;** `chat_platform = "local"` stays as the name for a solo hub.
 - TC-Q5. **History is kept** until a team asks for a retention setting.
 - TC-Q6. **Desktop notifications come in C0,** for a mention of you and a question to you.
+
+## Decisions (groups and people, 2026-12-20)
+
+- TC-Q7. **Kiln asks GitHub for `push`** (write), never maintain or admin: each person's own worker pushes its `kiln/<task>`
+  branches with their own token.
+- TC-Q8. **Removing a person from a group keeps their repository access** unless the owner ticks *Remove from repositories*, and
+  then only for the repos Kiln invited them to.
+- TC-Q9. **Only a group's owners add and remove people.**

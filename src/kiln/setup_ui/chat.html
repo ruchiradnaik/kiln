@@ -64,7 +64,24 @@ h1{font:300 46px/1.04 var(--sans);letter-spacing:-.035em;color:var(--mint);margi
 .lede code{font:13px var(--mono);color:var(--mint-soft)}
 .m{max-width:74ch}
 .m .who{font:11px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--mut);margin-bottom:8px}
-.m .tx{white-space:pre-wrap;overflow-wrap:anywhere}
+.m .tx{overflow-wrap:anywhere}.m.me .tx{white-space:pre-wrap}
+.m .tx p{margin:0 0 10px}.m .tx p:last-child{margin-bottom:0}
+.m .tx h3,.m .tx h4,.m .tx h5{font:500 16px/1.35 var(--sans);color:var(--ink);margin:16px 0 8px}.m .tx h3{font-size:18px}
+.m .tx ul,.m .tx ol{margin:0 0 10px;padding-left:22px}.m .tx li{margin:3px 0}
+.m .tx code{font:13px/1.4 var(--mono);color:var(--mint-soft);background:var(--deep);border:1px solid var(--line);border-radius:4px;padding:1px 5px}
+.m .tx pre{margin:0 0 10px;background:var(--deep);border:1px solid var(--line);border-radius:6px;padding:12px 14px;overflow:auto}
+.m .tx pre code{border:0;padding:0;background:none;white-space:pre}
+.steps{margin:0 0 10px;font:12px/1.6 var(--mono);color:var(--mut)}
+.steps summary{cursor:pointer;list-style:none;display:inline-flex;align-items:center;gap:8px;padding:2px 0}
+.steps summary::-webkit-details-marker{display:none}
+.steps summary::before{content:"";width:0;height:0;border:4px solid transparent;border-left:5px solid var(--dim);transition:transform .2s}
+.steps[open] summary::before{transform:rotate(90deg) translateX(2px)}
+.steps ol{list-style:none;margin:6px 0 0;padding:0 0 0 12px;border-left:1px solid var(--line)}
+.steps li{padding:1px 0 1px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.working{display:flex;align-items:center;gap:10px;font:13px/1.4 var(--mono);color:var(--mint-soft)}
+.working .dot{width:7px;height:7px;background:var(--mint);animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{opacity:.25}}
+@media (prefers-reduced-motion:reduce){.working .dot{animation:none}}
 .m.kiln{border-left:1px solid var(--mint);padding-left:16px}.m.kiln .who{color:var(--mint)}
 .m.me{align-self:flex-end;background:var(--panel-2);border:1px solid var(--line);border-radius:10px;padding:12px 16px}
 .m a{color:var(--mint-2);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
@@ -97,7 +114,8 @@ textarea::placeholder{color:var(--dim);opacity:1}textarea:focus{outline:none}
  <symbol id="i-mark" viewBox="0 0 32 32"><path d="M5.5 25.5v-9.5a10.5 10.5 0 0 1 21 0v9.5zM20.5 6.5V3.5h3.2v5.4M11.5 25.5v-4.5a4.5 4.5 0 0 1 9 0v4.5"/><path d="M16 25.2c-1.5-.4-2.3-1.7-1.6-3.1.3.7.8.9 1.1.5.1-1.1.7-1.9 1.4-2.4-.1 1.2 1.3 2 .9 3.4-.2.8-.9 1.4-1.8 1.6z" fill="currentColor" stroke="none"/></symbol>
 </svg>
 <div class="strip"><span class="mark"><svg class="i"><use href="#i-mark"/></svg>KILN</span><span class="file" id="file">chat.thread</span><div class="gap"></div>
- <button class="upd" id="upd" hidden onclick="update(this)"></button></div>
+ <button class="upd" id="upd" hidden onclick="update(this)"></button>
+ <button type="button" onclick="api.settings()" title="Repositories, people, sign-ins and chat">settings</button></div>
 <div class="app">
  <aside><header>Threads<button class="btn" id="new" type="button"><svg class="i"><use href="#i-plus"/></svg>New</button></header>
   <nav id="threads" aria-label="Threads"></nav></aside>
@@ -111,7 +129,7 @@ textarea::placeholder{color:var(--dim);opacity:1}textarea:focus{outline:none}
  </main>
 </div>
 <script>
-const $=id=>document.getElementById(id);let api=null,me='',version='0',thread='',shown=0,cursor=0,unread=new Set(),pendingUpdate=null;
+const $=id=>document.getElementById(id);let api=null,me='',version='0',thread='',shown=0,rows=[],cursor=0,unread=new Set(),pendingUpdate=null;
 const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const newId=()=>String(Date.now());
 const parts=v=>(v.match(/\d+/g)||[]).slice(0,3).map(Number);
@@ -119,26 +137,46 @@ const newer=v=>{const a=parts(v),b=parts(version);for(let i=0;i<3;i++){if((a[i]|
 const tagOf=m=>(/v\d+\.\d+\.\d+/.exec(m.text)||[''])[0];
 const PR=/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/;
 function toast(t){$('toast').textContent=t;if(t)setTimeout(()=>{if($('toast').textContent==t)$('toast').textContent=''},5000)}
-function body(text){// escaped text with https links that open in the browser
- return esc(text.replace(/^@kiln\s*/i,'').replace(/^\[[^\]]+\]\s*/,'')).replace(/https:\/\/[^\s<>"]+/g,u=>`<a data-u="${u}">${u}</a>`)}
+const clean=t=>t.replace(/^@kiln\s*/i,'').replace(/^\[[^\]]+\]\s*/,'');
+const links=h=>h.replace(/https:\/\/[^\s<>"`)]+/g,u=>`<a data-u="${u}">${u}</a>`);
+function body(text){return links(esc(clean(text)))}// a person's words: as typed, links clickable
+function inline(s){return links(esc(s).replace(/`([^`]+)`/g,'<code>$1</code>').replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>'))}
+function md(src){// Kiln's answers: a small, safe markdown (everything is escaped first): headings, lists, code, bold, links
+ let h='';clean(src).split(/^```[^\n]*$/m).forEach((p,i)=>{
+  if(i%2){h+=`<pre><code>${esc(p.replace(/^\n|\n$/g,''))}</code></pre>`;return}
+  let list=null;const close=()=>{if(list){h+=`</${list}>`;list=null}};
+  for(const raw of p.split('\n')){const l=raw.trimEnd();let m;
+   if(!l.trim()){close();continue}
+   if((m=/^(#{1,3})\s+(.*)/.exec(l))){close();const n=m[1].length+2;h+=`<h${n}>${inline(m[2])}</h${n}>`;continue}
+   if((m=/^\s*[-*]\s+(.*)/.exec(l))){if(list!=='ul'){close();h+='<ul>';list='ul'}h+=`<li>${inline(m[1])}</li>`;continue}
+   if((m=/^\s*\d+[.)]\s+(.*)/.exec(l))){if(list!=='ol'){close();h+='<ol>';list='ol'}h+=`<li>${inline(m[1])}</li>`;continue}
+   close();h+=`<p>${inline(l)}</p>`}
+  close()});
+ return h}
 function who(m){if(m.author!=='kiln')return m.author===me?'You':m.author;const t=/^\[([^\]]+)\]/.exec(m.text);return t?t[1]:'Kiln'}
-function msg(m){const mine=m.author!=='kiln',pr=!mine&&PR.exec(m.text);
+function msg(m,trace=''){const mine=m.author!=='kiln',pr=!mine&&PR.exec(m.text);
  let card='';
  if(pr)card=`<div class="card"><span class="chip">Pull request</span><b>#${pr[2]}<small>${esc(pr[1])}</small></b><button class="btn" data-u="${esc(pr[0])}">Open</button></div>`;
  if(m.kind==='notice'&&newer(tagOf(m))){const v=tagOf(m);pendingUpdate=v;
   card=`<div class="card"><span class="chip">Update</span><b>Kiln ${esc(v)}<small>Installs it, then reopens Kiln.</small></b><button class="btn mint" onclick="update(this)">Update now</button></div>`}
- return `<div class="m ${mine?'me':'kiln'}"><div class="who">${esc(who(m))}</div><div class="tx">${body(m.text)}</div>${card}</div>`}
+ return `<div class="m ${mine?'me':'kiln'}"><div class="who">${esc(who(m))}</div>${trace}<div class="tx">${mine?body(m.text):md(m.text)}</div>${card}</div>`}
+function render(){if(!thread||!rows.length){$('log').innerHTML=empty();return}
+ let h='',steps=[];
+ const trace=live=>{if(!steps.length)return '';const n=steps.length,s=`<details class="steps"${live?' open':''}><summary>${live?'Working':'Worked'} · ${n} step${n>1?'s':''}</summary><ol>${steps.map(x=>`<li>${esc(x)}</li>`).join('')}</ol></details>`;steps=[];return s};
+ for(const m of rows){if(m.kind==='step'){steps.push(m.text);continue}h+=m.author==='kiln'?msg(m,trace(false)):trace(false)+msg(m)}
+ const last=rows[rows.length-1];// Kiln has not answered the last message yet: say what it is doing right now
+ if(last.author!=='kiln'||last.kind==='step')h+=`<div class="m kiln"><div class="who">Kiln</div>${trace(true)}<div class="working"><span class="dot"></span>${esc(last.kind==='step'?last.text:'Thinking')}</div></div>`;
+ $('log').innerHTML=h;$('log').scrollTop=1e9}
 function empty(){return `<div class="intro"><p class="count">01 <span>/ chat</span></p><h1>Ask Kiln.</h1>
  <p class="lede">Plain words go to Claude Code in a sandbox, in your repository. Ask for a pull request when a change is ready: a person merging it is the only way code reaches <code>main</code>.</p></div>`}
-async function show(id){thread=id;shown=0;unread.delete(id);$('log').innerHTML='';$('file').textContent=id?'chat.thread':'chat.new';await load();draw();$('t').focus()}
-async function load(){if(!thread){$('log').innerHTML=empty();return}
- const ms=await api.messages(thread,shown);if(!ms.length){if(!shown)$('log').innerHTML=empty();return}
- if(!shown)$('log').innerHTML='';$('log').insertAdjacentHTML('beforeend',ms.map(msg).join(''));shown=ms[ms.length-1].seq;$('log').scrollTop=1e9}
+async function show(id){thread=id;shown=0;rows=[];unread.delete(id);$('log').innerHTML='';$('file').textContent=id?'chat.thread':'chat.new';await load();draw();$('t').focus()}
+async function load(){if(!thread)return render();const ms=await api.messages(thread,shown);
+ if(ms.length){rows=rows.concat(ms);shown=ms[ms.length-1].seq;render()}else if(!rows.length)render()}
 async function draw(){const ts=await api.threads();
  $('threads').innerHTML=ts.map(t=>`<button type="button" data-t="${esc(t.id)}" aria-current="${t.id===thread}"><span>${esc(t.title.replace(/^@kiln\s*/i,'')||'(new thread)')}</span>${unread.has(t.id)?'<i aria-label="unread"></i>':''}</button>`).join('');
  const up=pendingUpdate;$('upd').hidden=!up;if(up)$('upd').textContent='Update to '+up}
 function wants(m){// a message from Kiln that asks something of this person: a question, a proposal to approve, or their name
- return m.author==='kiln'&&(/\?\s*$/.test(m.text)||/@kiln go/.test(m.text)||(me&&m.text.includes(me)))}
+ return m.author==='kiln'&&m.kind!=='step'&&(/\?\s*$/.test(m.text)||/@kiln go/.test(m.text)||(me&&m.text.includes(me)))}
 async function poll(){const ms=await api.since(cursor);if(!ms.length)return;cursor=ms[ms.length-1].seq;
  for(const m of ms){if(m.thread!==thread)unread.add(m.thread);if(m.kind==='notice'&&newer(tagOf(m)))pendingUpdate=tagOf(m);
   if(!document.hasFocus()&&(wants(m)||m.kind==='notice'&&newer(tagOf(m))))api.notify('Kiln',m.text.replace(/^\[[^\]]+\]\s*/,'').slice(0,180))}

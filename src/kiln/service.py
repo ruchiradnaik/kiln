@@ -36,7 +36,10 @@ from .triggers import APPROVE_WORDS, Trigger, may_trigger, parse_command
 
 MAX_ROUNDS_PER_THREAD = 6  # answers a thread may feed back into one request before a person restates it
 READ_ONLY = ("Read", "Grep", "Glob")
-HELP = "Talk to `@kiln` in plain words: it is Claude Code in your repo. Ask it to open a PR when a change is ready. `@kiln twin on` opts your twin in."
+HELP = (
+    "I'm Claude Code, working in your repository. Ask me about the code or tell me what to change, in plain words; when a change is"
+    " ready, ask me to open a pull request. `@kiln twin on` brings your twin in."
+)
 CHAT_TURNS = 40  # the last messages of a conversation a fresh Claude Code session is given
 IDLE_S = 24 * 3600  # a conversation quiet this long starts a fresh session next time (its worktree and changes stay)
 NEW = re.compile(r"^\s*new\s*:\s*", re.I)  # `@kiln new: ...` starts over: new worktree, new session
@@ -348,7 +351,7 @@ class Service:
         try:
             if not convo.session:
                 raise LookupError("no session yet")
-            out, sid = pipe.chat(task, prompt, convo.session)
+            out, sid = pipe.chat(task, prompt, convo.session, **self._steps(msg))
         except LookupError:
             out, sid = self._fresh(pipe, task, convo, msg, text, say, fresh)
         except Exception:  # noqa: BLE001 - a session that cannot be resumed (gone, corrupt): start fresh once
@@ -362,10 +365,15 @@ class Service:
         pr = last.strip() if last.strip().startswith("OPEN_PR:") else ""
         reply = (body if pr else out).strip()
         if reply:
-            say(reply[:3500])
+            say(reply[: getattr(self.adapter, "max_text", 3500)])
         if pr:
             say("Running the checks and a blind review before opening the PR.")
             pipe.ship(task, pr.removeprefix("OPEN_PR:").strip())
+
+    def _steps(self, msg: Message) -> dict:
+        """Where Claude Code's steps go while it works: a chat that shows them live (the Kiln app) has `step`; others get only the answer."""
+        step = getattr(self.adapter, "step", None)
+        return {"on_step": lambda text: step(msg.channel, msg.thread, text)} if step else {}
 
     def _fresh(self, pipe, task, convo: Convo, msg: Message, text: str, say, alone: bool) -> tuple[str | None, str]:
         """A new session: the chat skill plus the conversation so far (just this message after `new:`)."""
@@ -374,7 +382,7 @@ class Service:
             lines.append(f"{msg.user}: {text}")
         prompt = f"{_skill('chat')}\n\n## Repository: {convo.repo}\n\n## Conversation\n{wrap_untrusted(chr(10).join(lines))}"
         try:
-            return pipe.chat(task, prompt)
+            return pipe.chat(task, prompt, **self._steps(msg))
         except Exception as exc:  # noqa: BLE001 - say why in the chat; the conversation carries on with the next message
             say(f"Claude Code could not answer: {type(exc).__name__}: {str(exc)[:300]}")
             return None, ""
