@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.1 (2026-12-20)
 
 - **Settings works in the desktop app**: Tauri added hashes to the pages' script and style policy, which switches off inline
   handlers, so Settings and every setup button did nothing. The app now keeps the pages' own policy, and the chat page uses no inline
