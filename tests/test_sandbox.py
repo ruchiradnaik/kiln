@@ -318,7 +318,7 @@ def test_a_repo_with_requirements_gets_its_own_sandbox_image(tmp_path):
     assert image == "kiln-sandbox-demo-api:latest" and files == ["Containerfile", "requirements-dev.txt", "requirements.txt"]
     assert cf.startswith(f"FROM {runner.IMAGE}") and "-r /tmp/req/requirements-dev.txt" in cf
     (tmp_path / "f.toml").write_text(
-        f'[repos.api]\npath = "{repo.as_posix()}"\nsandbox_requirements = ["requirements-dev.txt"]\n'
+        f'agent_runtime = "sandbox"\n[repos.api]\npath = "{repo.as_posix()}"\nsandbox_requirements = ["requirements-dev.txt"]\n'
     )
     c = config.load(tmp_path / "f.toml").for_repo("api")
     assert engine.sandboxed_runner("implement", c).image == "kiln-sandbox-demo-api:latest"

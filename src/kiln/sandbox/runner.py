@@ -214,13 +214,21 @@ def run_argv(
 
 
 def claude_command(
-    prompt: str, allowed_tools, max_cost_usd: float, model: str | None = None, resume: str = "", stream: bool = False
+    prompt: str,
+    allowed_tools,
+    max_cost_usd: float,
+    model: str | None = None,
+    resume: str = "",
+    stream: bool = False,
+    mode: str = "default",
+    extra: tuple[str, ...] = (),
 ) -> list[str]:
-    """`stream`: one JSON event per line as Claude Code works (stream-json needs --verbose), so the chat can show each step live."""
+    """`stream`: one JSON event per line as Claude Code works (stream-json needs --verbose), so the chat can show each step live.
+    `mode` and `extra` are for the host runner (hostagent.py): its permission mode, denied tools and added folders."""
     fmt = ["--output-format", "stream-json", "--verbose"] if stream else ["--output-format", "json"]
     return [
         "claude", "-p", *(["--resume", resume] if resume else []), *fmt, "--allowed-tools", ",".join(allowed_tools),
-        "--permission-mode", "default", "--max-budget-usd", str(max_cost_usd), *(["--model", model] if model else []),
+        "--permission-mode", mode, "--max-budget-usd", str(max_cost_usd), *(["--model", model] if model else []), *extra,
         "--", prompt,  # after `--`: a prompt that starts with a skill's `---` header is not an option
     ]  # fmt: skip
 
@@ -296,7 +304,8 @@ def parse_codex_result(proc) -> str:
 def parse_result(proc) -> str:
     if proc.returncode != 0:
         try:  # with --output-format json the reason (e.g. "OAuth access token is invalid") is in stdout, not stderr
-            why = f": {str(json.loads(proc.stdout)['result'])[:200]}"
+            out = json.loads(proc.stdout)
+            why = f": {str(out.get('result') or out['subtype'])[:200]}"  # a budget stop has no result, only its subtype
         except (json.JSONDecodeError, KeyError, TypeError):
             why = _why(proc)
         raise SandboxError(f"Claude Code exited with status {proc.returncode}{why}")
@@ -417,14 +426,7 @@ class SandboxRunner:
                 raise SandboxError(f"could not start {eng.name}: {exc.strerror}") from None
             if self.agent != "claude":
                 return parse_codex_result(proc)
-            try:
-                out = json.loads(proc.stdout)
-                self.session_id = str(out.get("session_id", ""))
-                # what the audit log charges this call (on a subscription, Claude Code's notional cost); a live run showed $0 without it
-                self.sessions.append({"session": self.session_id, "cost_usd": float(out.get("total_cost_usd") or 0)})
-            except (json.JSONDecodeError, AttributeError, TypeError, ValueError):
-                self.session_id = ""
-            return parse_result(proc)
+            return self._claude_result(proc)
         finally:
             if auth_copy:
                 shutil.rmtree(auth_copy, ignore_errors=True)
@@ -435,9 +437,22 @@ class SandboxRunner:
                     pass
             self._report_blocked(blocked_log, before)
 
-    def _stream(self, argv, timeout_s, on_step) -> subprocess.CompletedProcess:
-        """Run the container and read its events as they come; returns what `subprocess.run` would, with the result event as stdout."""
-        proc = self._popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=dict(self.env))
+    def _claude_result(self, proc) -> str:
+        try:
+            out = json.loads(proc.stdout)
+            self.session_id = str(out.get("session_id", ""))
+            # what the audit log charges this call (on a subscription, Claude Code's notional cost); a live run showed $0 without it
+            self.sessions.append({"session": self.session_id, "cost_usd": float(out.get("total_cost_usd") or 0)})
+        except (json.JSONDecodeError, AttributeError, TypeError, ValueError):
+            self.session_id = ""
+        return parse_result(proc)
+
+    def _stream(self, argv, timeout_s, on_step, env=None, cwd=None) -> subprocess.CompletedProcess:
+        """Run the agent and read its events as they come; returns what `subprocess.run` would, with the result event as stdout."""
+        kw = {"cwd": cwd} if cwd else {}
+        proc = self._popen(
+            argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=dict(self.env if env is None else env), **kw
+        )
         err: list[str] = []
         reader = threading.Thread(target=lambda: err.append(proc.stderr.read()), daemon=True)  # stderr must not fill and block
         reader.start()

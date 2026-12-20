@@ -197,13 +197,15 @@ def main(argv: list[str] | None = None) -> int:
         ok, detail = Path(cfg.repo / ".git").exists(), "repo is a git checkout"
         print(("[ok] " if ok else "[fail] ") + detail)
         try:
-            e_ok, e_detail = engine.doctor()
+            e_ok, e_detail = engine.doctor(cfg.agent_runtime)
         except RuntimeError as exc:
             e_ok, e_detail = False, str(exc)
-        print(("[ok] " if e_ok else "[fail] ") + f"sandbox: {e_detail}")
+        print(("[ok] " if e_ok else "[fail] ") + f"agents ({cfg.agent_runtime}): {e_detail}")
         who = runner_mod.reviewer_auth(cfg.reviewer_agent)
         print(("[ok] " if who else "[fail] ") + f"reviewer ({cfg.reviewer_agent}): {who or 'no credential found'}")
-        claude = runner_mod.reviewer_auth("claude")
+        from .hostagent import signed_in
+
+        claude = signed_in() if cfg.agent_runtime == "host" else runner_mod.reviewer_auth("claude")
         print(("[ok] " if claude else "[fail] ") + f"builder (claude): {claude or 'no credential found'}")
         return 0 if ok and e_ok and who and claude else 1
     return 0

@@ -28,7 +28,7 @@ class Vcs(Protocol):
 
 def build(cfg: Config, run: Run) -> Vcs:
     if cfg.vcs == "github":
-        return GhPublisher(run, cfg.base_branch)
+        return GhPublisher(run, cfg.base_branch, cfg.reviewer_agent)
     raise ConfigError(
         f'vcs = {cfg.vcs!r} is planned (PLAN_TWIN.md phase 5) and comes after GitHub has run live; use "github" for now'
     )

@@ -199,17 +199,23 @@ def current(keep: dict) -> dict:
     }
 
 
-def checks(env=None, which=shutil.which, execute=subprocess.run) -> list[tuple[bool, str]]:
+def checks(env=None, which=shutil.which, execute=subprocess.run, runtime: str = "host") -> list[tuple[bool, str]]:
+    """`runtime` host checks for Claude Code on this machine and its own login; sandbox for the container and the token."""
+    from . import hostagent
+
     env = os.environ if env is None else env
     gh = which("gh") and execute(["gh", "auth", "status"], capture_output=True, text=True, check=False).returncode == 0
     try:
-        engine_ok, engine = runner.check(execute=execute, which=which, env=env)
+        if runtime == "host":
+            engine_ok, engine = hostagent.check(env, execute, which)
+        else:
+            engine_ok, engine = runner.check(execute=execute, which=which, env=env)
     except Exception as exc:  # noqa: BLE001 - a missing engine is a finding, not a crash
         engine_ok, engine = False, str(exc)
-    claude = runner.reviewer_auth("claude", env)
+    claude = hostagent.signed_in(env, execute, which) if runtime == "host" else runner.reviewer_auth("claude", env)
     return [
         (bool(which("git")), "git"),
         (bool(gh), "gh, logged in (gh auth login)" if not gh else "gh is logged in"),
-        (engine_ok, f"sandbox: {engine}"),
+        (engine_ok, f"{'agents' if runtime == 'host' else 'sandbox'}: {engine}"),
         (bool(claude), f"Claude sign-in: {claude or 'not yet'}"),
     ]

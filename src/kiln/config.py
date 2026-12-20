@@ -89,6 +89,7 @@ class Config:
     ] = ()  # e.g. ("pytest", "-q"): when set, a bug fix must add tests that are red without it and green with it
     reviewer_agent: str = "claude"  # "codex" reviews with a different model family than the implementer (OPEN_QUESTIONS Q5)
     reviewer_model: str | None = None
+    agent_runtime: str = "host"  # host: own Claude Code and Codex (hostagent.py); sandbox: the container
     chat_platform: str = "gchat"
     vcs: str = "github"  # where PRs live: github (azure and bitbucket are planned, vcs.py)
     repos: dict[str, RepoCfg] = field(default_factory=dict)  # name -> repo; empty means just `repo`, named "default"
@@ -156,6 +157,8 @@ def load(path: str | Path) -> Config:
     agent = raw.get("reviewer_agent", "claude")
     if agent not in ("claude", "codex"):
         raise ConfigError("reviewer_agent must be claude or codex")
+    if raw.get("agent_runtime", "host") not in ("host", "sandbox"):
+        raise ConfigError("agent_runtime must be host or sandbox")
     return Config(
         repo=(base / raw["repo"]).resolve() if "repo" in raw else next(iter(repos.values())).path,
         state_dir=(base / raw.get("state_dir", state_dir_name(base))).resolve(),
@@ -170,6 +173,7 @@ def load(path: str | Path) -> Config:
         test_command=tuple(raw.get("test_command", ())),
         reviewer_agent=agent,
         reviewer_model=raw.get("reviewer_model"),
+        agent_runtime=raw.get("agent_runtime", "host"),
         chat_platform=raw.get("chat_platform", "gchat"),
         vcs=raw.get("vcs", "github"),
         repos=repos,

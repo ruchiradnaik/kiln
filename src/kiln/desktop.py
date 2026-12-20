@@ -18,7 +18,7 @@ import threading
 import tomllib
 from pathlib import Path
 
-from . import __version__, chatwin, config, local, onboard, signin, slack, updates, wizard
+from . import __version__, chatwin, config, hostagent, local, onboard, signin, slack, updates, wizard
 from .sandbox import runner
 
 TOKEN_RE = re.compile(r"sk-ant-oat01-[A-Za-z0-9_\-]+")
@@ -129,16 +129,27 @@ class Api:
 
     def status(self, _=None) -> dict:
         signin.load(self.state_dir, self.env)
-        codex = runner.reviewer_auth("codex", self.env)
+        codex, rt = runner.reviewer_auth("codex", self.env), self.runtime()
+        claude = (
+            hostagent.signed_in(self.env, self.execute, self.which) if rt == "host" else runner.reviewer_auth("claude", self.env)
+        )
         return {
-            "checks": [{"ok": ok, "what": what} for ok, what in wizard.checks(self.env, self.which, self.execute)],
-            "claude": bool(runner.reviewer_auth("claude", self.env)),
+            "checks": [{"ok": ok, "what": what} for ok, what in wizard.checks(self.env, self.which, self.execute, rt)],
+            "claude": bool(claude),
+            "runtime": rt,
             "codex": {"installed": bool(self.which("codex")), "signed_in": bool(codex)},
             "saved": signin.saved(self.state_dir),
             "config": str(self.cfg_path),
             "config_exists": self.cfg_path.exists(),
             "jobs": {k: {"running": j.running, "code": j.code, "lines": j.lines[-60:]} for k, j in self.jobs.items()},
         }
+
+    def runtime(self) -> str:
+        """Where agents run, from the saved settings (`agent_runtime`); host until they say otherwise."""
+        try:
+            return str(tomllib.loads(self.cfg_path.read_text()).get("agent_runtime", "host"))
+        except (OSError, tomllib.TOMLDecodeError):
+            return "host"
 
     def _remember(self, name: str, value: str) -> None:
         """Save a secret and use it from now on: `signin.load` never overwrites a set variable, so a new sign-in must replace the old
