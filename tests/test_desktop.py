@@ -111,7 +111,7 @@ def test_setup_has_no_web_server_and_loads_nothing_from_the_network():
 
 def test_the_bridge_saves_and_never_hands_a_secret_back(tmp_path):
     b = desktop.Bridge(api(tmp_path))
-    assert set(b.platforms()) == {"gchat", "slack", "teams"}
+    assert set(b.platforms()) == {"local", "gchat", "slack", "teams"}
     assert [f["key"] for f in b.platforms()["gchat"]["fields"] if f["secret"]] == ["service_account", "webhook", "tunnel"]
     key = json.dumps(
         {"client_email": "f@p.iam", "private_key": "-----BEGIN PRIVATE KEY-----\nhunter2\n-----END PRIVATE KEY-----\n"}, indent=1

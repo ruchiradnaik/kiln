@@ -99,7 +99,9 @@ class Config:
     incident_cooldown_s: int = 3600  # the same incident opens again only after this long
     sandbox_requirements: tuple[str, ...] = ()  # set by for_repo: the repo's requirements files, so its sandbox can run its tests
     twins: tuple[str, ...] = ()  # people who consented to an always-on twin at setup (PLAN_TWIN.md phase 2)
-    chat: dict = field(default_factory=dict)  # the table named by chat_platform: [gchat], [slack] or [teams] (see platforms.py)
+    chat: dict = field(
+        default_factory=dict
+    )  # the table named by chat_platform: [gchat], [slack], [teams] or [local] (see platforms.py)
 
     def registry(self) -> dict[str, RepoCfg]:
         return self.repos or {"default": RepoCfg(self.repo, self.base_branch, "", self.test_command, self.external_checks)}
@@ -123,8 +125,8 @@ def load(path: str | Path) -> Config:
         raw = tomllib.loads(p.read_text())
     except (OSError, tomllib.TOMLDecodeError) as exc:
         raise ConfigError(f"{p}: {exc}") from None
-    if raw.get("chat_platform", "gchat") not in ("gchat", "slack", "teams"):
-        raise ConfigError("chat_platform must be gchat, slack or teams")
+    if raw.get("chat_platform", "gchat") not in ("gchat", "slack", "teams", "local"):
+        raise ConfigError("chat_platform must be gchat, slack, teams or local")
     if raw.get("auto_merge"):
         raise ConfigError("auto_merge is never allowed: a human merges every PR")
     if "repo" not in raw and not raw.get("repos"):

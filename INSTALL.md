@@ -20,7 +20,7 @@ been run live yet. Windows (1.0.1) and Linux are installed and tested on every c
 | OrbStack (macOS), Docker Desktop (Windows) or Docker, running | the setup wizard checks it and builds the sandbox image for you |
 | Claude Code installed | `npm install -g @anthropic-ai/claude-code` |
 | Codex installed (recommended: a second model reviews) | `npm install -g @openai/codex`. No Codex? Claude reviews instead |
-| A chat platform | Google Chat, Slack or Microsoft Teams, and rights to create an app there |
+| A chat platform (optional) | Google Chat, Slack or Microsoft Teams, and rights to create an app there. Without one, Kiln serves a chat page on this machine |
 
 ## 2. Install and open the setup wizard
 
@@ -63,7 +63,7 @@ terminal, and no credential is typed into a browser page of ours:
    work, the window has a masked paste box as a fallback.
 3. **People and repositories:** who may start work, which repos Kiln knows, a log file per repo to watch (self-healing), whether Codex
    reviews, your twin, a weekly retro.
-4. **Chat:** pick Google Chat, Slack or Teams. The window shows the steps for that platform next to the fields; secret fields are masked. Secrets (webhook URL, signing
+4. **Chat:** pick This computer (no chat app: after `kiln serve`, open `http://127.0.0.1:8080/local`), Google Chat, Slack or Teams. The window shows the steps for that platform next to the fields; secret fields are masked. Secrets (webhook URL, signing
    secret, bot token, app password) go to the same 0600 file, never into `kiln.toml`.
 5. **Save and start:** Save stays disabled while anything required is missing, and lists what. It writes `kiln.toml` (an existing file
    is kept as `kiln.toml.bak`, and settings the window does not show are kept) and starts Kiln. Closing the window stops Kiln; to keep it running

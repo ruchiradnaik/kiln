@@ -4,7 +4,7 @@ triggerers = ["you@example.com"]       # Google Chat emails allowed to start wor
 max_rework_rounds = 3                  # at most 5
 twin_rounds = 2                        # how long a twin may discuss before it must propose
 spec_min_paths = 4                     # a feature touching this many paths gets a spec a person approves first
-chat_platform = "gchat"                # "gchat", "slack" or "teams": the table of that name below is used
+chat_platform = "gchat"                # "gchat", "slack", "teams" or "local" (a chat page on this machine, no chat app): the table of that name below is used
 reviewer_agent = "codex"               # a different model family reviews ("claude" or "codex")
 reviewer_model = "gpt-5"
 test_command = ["pytest", "-q"]        # a bug fix must add tests that are red without it
@@ -32,6 +32,9 @@ AAAA = "FACTORY_WEBHOOK_AAAA"
 # app_id = "00000000-0000-0000-0000-000000000000"
 # tenant_id = "00000000-0000-0000-0000-000000000000"
 # ops_conversation = "19:abc@thread.tacv2"
+# [local]                              # no chat app: open http://127.0.0.1:8080/local on this machine
+# port = 8080
+# user = "you@example.com"             # who chats there; default: the first of triggerers
 
 [[schedule]]                           # recurring work goes through the same gate; a person merges
 name = "retro"                         # the weekly retro: proposes conventions from what repeated in reviews

@@ -1,4 +1,4 @@
-"""Chat platform by config: `chat_platform = "gchat" | "slack" | "teams"` and a table of the same name in kiln.toml. Everything else in the
+"""Chat platform by config: `chat_platform = "gchat" | "slack" | "teams" | "local"` and a table of the same name in kiln.toml. Everything else in the
 factory talks to the `Platform` this returns. Secrets come from the environment (saved by the setup UI), never from the toml."""
 
 from __future__ import annotations
@@ -7,15 +7,16 @@ import json
 import os
 from pathlib import Path
 
-from . import config, gchat, onboard, signin, slack, teams
+from . import config, gchat, local, onboard, signin, slack, teams
 from .chat import Platform
 
-PATHS = {"gchat": "/chat", "slack": "/slack/events", "teams": "/api/messages"}
+PATHS = {"gchat": "/chat", "slack": "/slack/events", "teams": "/api/messages", "local": local.PATH}
 # the secrets each platform needs, by environment variable name (gchat's webhook variables are named in [gchat.webhooks])
 SECRETS = {
     "gchat": (),
     "slack": ("FACTORY_SLACK_SIGNING_SECRET", "FACTORY_SLACK_BOT_TOKEN"),
     "teams": ("FACTORY_TEAMS_APP_PASSWORD",),
+    "local": (),
 }
 
 
@@ -75,6 +76,18 @@ def build(cfg: config.Config, env=None) -> Platform:
         http = teams.make_http(c["app_id"], adapter)
         ops = c.get("ops_conversation", "")
         sched = lambda n: f"{ops}/sched-{n}" if ops else ""  # noqa: E731
+    elif name == "local":
+        if host not in ("127.0.0.1", "localhost", "::1"):
+            raise config.ConfigError(
+                "[local] host must be 127.0.0.1: the local chat page has no sign-in, so only this machine may reach it"
+            )
+        user = c.get("user") or next(iter(cfg.triggerers), "")
+        if not user:
+            raise config.ConfigError("[local] user (or a first entry in triggerers) names the person who chats on this machine")
+        adapter = local.LocalAdapter(logs)
+        http = local.make_http(adapter, user)
+        get[local.PATH] = local.page
+        sched = lambda n: f"local/sched-{n}"  # noqa: E731
     else:
         raise config.ConfigError(f"chat_platform {name!r} is not one of {sorted(PATHS)}")
     return Platform(name, PATHS[name], adapter, http, sched, port, host, get)

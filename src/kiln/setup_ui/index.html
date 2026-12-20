@@ -307,7 +307,7 @@ const STEPS=[
  {file:'chat.platform',title:'Chat platform',lede:'Where people ask Kiln for work. One platform per install.',help:[]},
  {file:'factory.start',title:'Save and start',lede:'Saving writes kiln.toml and the secrets file. Start runs Kiln until you stop it or close this window.',help:[]},
 ];
-let cur=0,plat='gchat',PLAT={},last=null,nrepo=0;
+let cur=0,plat='local',PLAT={},last=null,nrepo=0;
 const api=new Proxy({},{get:(_,k)=>async(...a)=>{try{return await window.pywebview.api[k](...a)}
  catch(e){return {ok:false,error:'The setup window could not reach '+k+': '+(e&&e.message||e)}}}});  // never a silent failure
 
@@ -365,7 +365,7 @@ function body(){const fields={};for(const f of PLAT[plat].fields)fields[f.key]=$
 function missing(){const b=body(),out=[];
  if(!b.people.trim())out.push(['People who may start work',2,'people']);
  if(!b.repos.some(r=>r.path.trim()))out.push(['A repository',2,'repos']);
- if(!(b.fields.public_url||'').trim().startsWith('https://'))out.push(["The hub's public URL (https://...)",3,'public_url']);
+ if(plat!='local'&&!(b.fields.public_url||'').trim().startsWith('https://'))out.push(["The hub's public URL (https://...)",3,'public_url']);
  if(plat=='gchat'&&(b.fields.webhook||'').trim()&&!(b.fields.space||'').trim())out.push(['The space id the webhook belongs to',3,'space']);
  return out}
 function fix(step,field){if(cur!=step)go(step);setTimeout(()=>{const e=fieldEl(field);if(e){e.classList.add('err');e.scrollIntoView({block:'center',behavior:'smooth'});e.focus()}},60)}
