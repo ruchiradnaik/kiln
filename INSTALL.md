@@ -25,13 +25,13 @@ been run live yet. Windows (1.0.1) and Linux are installed and tested on every c
 ## 2. Install and open the setup wizard
 
 ```bash
-curl -fsSL https://ruchiradnaik.github.io/kiln/install.sh | sh
+curl -fsSL https://kiln.ruchiradnaik.dev/install.sh | sh
 ```
 
 On Windows 10 or 11, in PowerShell ([read it first](docs/install.ps1)):
 
 ```powershell
-powershell -ExecutionPolicy ByPass -c "irm https://ruchiradnaik.github.io/kiln/install.ps1 | iex"
+powershell -ExecutionPolicy ByPass -c "irm https://kiln.ruchiradnaik.dev/install.ps1 | iex"
 ```
 
 It does the same with no administrator rights and adds Kiln to the Start menu. Agents run in Docker Desktop (WSL 2 backend); the
