@@ -164,6 +164,9 @@ def serve(cfg_path: str, poll_s: int = 60) -> int:
             )  # the one worker: nothing else writes state meanwhile
 
     threading.Thread(target=loop, daemon=True).start()
-    print(f"kiln: {platform.name} listening on {server.server_address[0]}:{server.server_address[1]}{platform.path}", flush=True)
+    where = f"{server.server_address[0]}:{server.server_address[1]}{platform.path}"
+    print(
+        f"kiln: chat at http://{where}" if platform.name == "local" else f"kiln: {platform.name} listening on {where}", flush=True
+    )
     server.serve_forever()
     return 0

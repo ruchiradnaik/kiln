@@ -28,6 +28,7 @@ MANAGED_CHAT = {
     "gchat": {"port", "public_url", "audience", "ops_space", "webhooks"},
     "slack": {"port", "public_url", "ops_channel"},
     "teams": {"port", "public_url", "app_id", "tenant_id", "ops_conversation"},
+    "local": {"port"},
 }
 BARE = re.compile(r"^[A-Za-z0-9_-]+$")
 
@@ -168,7 +169,7 @@ def _logs(repos: list[dict], old: list[dict]) -> list[str]:
 
 def current(keep: dict) -> dict:
     """The window's fields from an existing config (parsed), so opening the window shows what is set. Secrets are never read back."""
-    plat = keep.get("chat_platform", "gchat")
+    plat = keep.get("chat_platform", "gchat" if keep else "local")  # a first install starts on the chat page that needs no app
     c = keep.get(plat, {})
     first_log = {}
     for x in keep.get("logs", []):

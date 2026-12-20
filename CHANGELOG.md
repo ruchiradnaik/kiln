@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0 (2026-12-20)
+
+- **No chat app needed**: `chat_platform = "local"` serves a chat page at `http://127.0.0.1:<port>/local` from `kiln serve`. The setup
+  window offers it first ("This computer") and asks for no public URL. Only this machine can reach the page.
+- Links point at kiln.ruchiradnaik.dev.
+
 ## 1.0.1 (2026-12-08)
 
 - **Windows**: `install.ps1` installs Kiln with no administrator rights and adds it to the Start menu (a windowed `kiln-app`, so no

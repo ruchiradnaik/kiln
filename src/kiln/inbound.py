@@ -59,17 +59,17 @@ def serve(
                 pool.submit(work, m)
             self._reply(status, body)
 
-        def do_GET(self):  # noqa: N802 - only the redirects a platform names (an OAuth install); everything else is 404
+        def do_GET(self):  # noqa: N802 - only the pages a platform names (an OAuth install, the local chat page); everything else is 404
             path, _, query = self.path.partition("?")
             if path not in platform.get:
                 return self._reply(404)
             try:
-                status, page = platform.get[path]({k: v[0] for k, v in urllib.parse.parse_qs(query).items()})
+                status, page, *kind = platform.get[path]({k: v[0] for k, v in urllib.parse.parse_qs(query).items()})
             except Exception as exc:  # noqa: BLE001 - a failed exchange is said on the page, never a crash
                 print(f"kiln: {path} failed: {type(exc).__name__}: {exc}", file=sys.stderr)
-                status, page = 502, b"That did not work. Start again from the kiln setup window."
+                status, page, kind = 502, b"That did not work. Start again from the kiln setup window.", []
             self.send_response(status)
-            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Type", kind[0] if kind else "text/plain; charset=utf-8")
             self.send_header("Content-Length", str(len(page)))
             self.end_headers()
             self.wfile.write(page)

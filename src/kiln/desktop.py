@@ -223,7 +223,7 @@ class Api:
         plat = a.get("platform", "gchat")
         chat = a.get("chat", {})
         secs = {k: str(v).strip() for k, v in (body.get("secrets") or {}).items() if str(v).strip()}
-        if plat in PLATFORMS and not str(chat.get("public_url", "")).strip().startswith("https://"):
+        if plat in PLATFORMS and plat != "local" and not str(chat.get("public_url", "")).strip().startswith("https://"):
             return no("Add the hub's public URL (https://...): the chat platform sends messages there.", 3, "public_url")
         if plat == "gchat":
             space, hook = str(chat.get("space", "")).strip(), secs.pop("webhook", "")
@@ -350,6 +350,11 @@ PUBLIC_FIELD = (
 
 # What each chat platform needs: (key, label, secret, secrets-file name). Secret fields are masked and never go into kiln.toml.
 PLATFORMS = {
+    "local": ("This computer (no chat app)", [
+        "Nothing to set up: Kiln serves a chat page on this machine.",
+        "After setup, start Kiln and open http://127.0.0.1:<port>/local in your browser.",
+        "Only this computer can reach the page. Switch to Slack, Teams or Google Chat when your team wants in.",
+    ], []),
     "gchat": ("Google Chat", [s.replace("<public_url>", "YOUR-HUB") for s in onboard.GCHAT_STEPS],
         [PUBLIC_FIELD, ("audience", "Google Cloud project number", False, None),
          ("service_account", "Service account key (the JSON file's contents), or leave empty and use a space webhook", True, "FACTORY_GCHAT_SERVICE_ACCOUNT"),
